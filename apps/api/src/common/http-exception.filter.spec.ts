@@ -10,11 +10,12 @@ import {
   beforeEach,
   describe,
   expect,
+  expectTypeOf,
   it,
   type MockInstance,
   vi,
 } from 'vitest';
-import { httpErrorSchema } from './http-error.schema.js';
+import { httpErrorSchema, type HttpErrorBody } from './http-error.schema.js';
 import { HttpExceptionFilter } from './http-exception.filter.js';
 
 const TITLE = 'my secret title';
@@ -118,48 +119,21 @@ describe('HttpExceptionFilter', () => {
     });
   });
 
-  it('answers 413 "Payload too large" for a body-parser size error', () => {
+  it('answers 500 for a plain error with a 4xx status', () => {
     const error = Object.assign(new Error('request entity too large'), {
       status: 413,
       statusCode: 413,
-      expose: true,
       type: 'entity.too.large',
-      limit: 102400,
-      length: 200000,
     });
     const { status, body } = run(error);
-    expect(status).toBe(413);
+    expect(status).toBe(500);
     expect(body).toEqual({
-      statusCode: 413,
-      error: 'Payload Too Large',
-      message: 'Payload too large',
+      statusCode: 500,
+      error: 'Internal Server Error',
+      message: 'Internal server error',
       requestId: 'req-1',
     });
-    expect(warnLog).toHaveBeenCalledTimes(1);
-  });
-
-  it('answers 400 "Malformed JSON body" and never logs the raw body', () => {
-    const error = Object.assign(
-      new SyntaxError(`Unexpected token in JSON: {"title":"${TITLE}"`),
-      {
-        status: 400,
-        statusCode: 400,
-        expose: true,
-        type: 'entity.parse.failed',
-        body: `{"title":"${TITLE}"`,
-      },
-    );
-    const { status, body } = run(error);
-    expect(status).toBe(400);
-    expect(body).toEqual({
-      statusCode: 400,
-      error: 'Bad Request',
-      message: 'Malformed JSON body',
-      requestId: 'req-1',
-    });
-    expect(warnLog).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(warnLog.mock.calls)).not.toContain(TITLE);
-    expect(JSON.stringify(warnLog.mock.calls)).toContain('req-1');
+    expect(warnLog).not.toHaveBeenCalled();
   });
 
   it('hides an unknown error behind a generic 500', () => {
@@ -219,5 +193,16 @@ describe('HttpExceptionFilter', () => {
     new HttpExceptionFilter().catch(new Error('stream failed'), host);
     expect(res.end).toHaveBeenCalledTimes(1);
     expect(res.status).not.toHaveBeenCalled();
+  });
+});
+
+describe('HttpErrorBody', () => {
+  it('is the output type of httpErrorSchema', () => {
+    expectTypeOf<HttpErrorBody>().toEqualTypeOf<{
+      statusCode: number;
+      error: string;
+      message: string | string[];
+      requestId: string;
+    }>();
   });
 });

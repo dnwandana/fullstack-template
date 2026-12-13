@@ -1,15 +1,26 @@
-import { Controller, Get, Post } from '@nestjs/common';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  PayloadTooLargeException,
+  Post,
+} from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { LoggerModule } from 'nestjs-pino';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HttpExceptionFilter } from './common/http-exception.filter.js';
 import { buildLoggerParams } from './common/logger.js';
 import { validateEnv } from './config/env.js';
-import { buildOpenApiConfig, configureApp } from './configure-app.js';
+import {
+  buildOpenApiConfig,
+  configureApp,
+  hideBodyParserDetails,
+} from './configure-app.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -31,6 +42,80 @@ describe('buildOpenApiConfig', () => {
     const config = buildOpenApiConfig();
     expect(config.info.title).toBe('Starter API');
     expect(config.components?.securitySchemes).toBeUndefined();
+  });
+});
+
+const TITLE = 'my secret title';
+
+function runHide(err: unknown) {
+  const warn = vi.fn();
+  const next = vi.fn();
+  const req = {
+    log: { warn },
+    method: 'POST',
+    url: '/v1/todos?x=1',
+  } as unknown as IncomingMessage;
+  hideBodyParserDetails(err, req, {} as ServerResponse, next);
+  return { warn, next, passed: next.mock.calls[0]?.[0] as unknown };
+}
+
+describe('hideBodyParserDetails', () => {
+  it('turns a malformed JSON body into a 400 and logs no title', () => {
+    const err = Object.assign(
+      new SyntaxError(`Unexpected token in JSON: {"title":"${TITLE}"`),
+      {
+        status: 400,
+        statusCode: 400,
+        expose: true,
+        type: 'entity.parse.failed',
+        body: `{"title":"${TITLE}"`,
+      },
+    );
+    const { warn, next, passed } = runHide(err);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(passed).toBeInstanceOf(BadRequestException);
+    expect((passed as BadRequestException).getStatus()).toBe(400);
+    expect((passed as BadRequestException).message).toBe('Malformed JSON body');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      { errorType: 'entity.parse.failed', method: 'POST', path: '/v1/todos' },
+      'Request body rejected',
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(TITLE);
+  });
+
+  it('turns a body over the limit into a 413 "Payload too large"', () => {
+    const err = Object.assign(new Error('request entity too large'), {
+      status: 413,
+      statusCode: 413,
+      expose: true,
+      type: 'entity.too.large',
+      limit: 102400,
+      length: 200000,
+    });
+    const { warn, next, passed } = runHide(err);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(passed).toBeInstanceOf(PayloadTooLargeException);
+    expect((passed as PayloadTooLargeException).getStatus()).toBe(413);
+    expect((passed as PayloadTooLargeException).message).toBe(
+      'Payload too large',
+    );
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      { errorType: 'entity.too.large', method: 'POST', path: '/v1/todos' },
+      'Request body rejected',
+    );
+  });
+
+  it('passes any other error to next unchanged and logs nothing', () => {
+    const err = Object.assign(new Error('unsupported charset'), {
+      status: 415,
+      type: 'charset.unsupported',
+    });
+    const { warn, next, passed } = runHide(err);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(passed).toBe(err);
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 

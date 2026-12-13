@@ -1,5 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { type INestApplication, VersioningType } from '@nestjs/common';
+import {
+  BadRequestException,
+  type INestApplication,
+  PayloadTooLargeException,
+  VersioningType,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import {
@@ -35,10 +40,11 @@ export function buildOpenApiConfig(): Omit<OpenAPIObject, 'paths'> {
 }
 
 // Nest turns a body-parser SyntaxError into BadRequestException(err.message), and that
-// message quotes the raw body. Hand the filter an error that keeps only the status and the type.
-function hideBodyParserDetails(
+// message quotes the raw body. This function owns the body-parser errors. It gives each one
+// a fixed message and writes one warn line. The line has no body, because the body can hold a title.
+export function hideBodyParserDetails(
   err: unknown,
-  _req: IncomingMessage,
+  req: IncomingMessage,
   _res: ServerResponse,
   next: (err?: unknown) => void,
 ): void {
@@ -46,16 +52,19 @@ function hideBodyParserDetails(
     typeof err === 'object' && err !== null
       ? (err as { type?: unknown }).type
       : undefined;
-  if (type === 'entity.parse.failed') {
-    next(
-      Object.assign(new Error('Malformed JSON body'), { status: 400, type }),
+  if (type === 'entity.parse.failed' || type === 'entity.too.large') {
+    const path = (req.url ?? '').split('?')[0];
+    req.log.warn(
+      { errorType: type, method: req.method, path },
+      'Request body rejected',
     );
-    return;
-  }
-  // Nest maps an http-errors 413 to an HttpException with the status text. A plain error
-  // reaches the filter as a middleware error, which answers "Payload too large".
-  if (type === 'entity.too.large') {
-    next(Object.assign(new Error('Payload too large'), { status: 413, type }));
+    // Nest maps an http-errors 413 to an HttpException with its own message. The filter
+    // then answers with the status text "Payload Too Large", not "Payload too large".
+    next(
+      type === 'entity.parse.failed'
+        ? new BadRequestException('Malformed JSON body')
+        : new PayloadTooLargeException('Payload too large'),
+    );
     return;
   }
   next(err);
