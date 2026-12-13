@@ -84,6 +84,19 @@ describe('updateTodoSchema', () => {
   });
 });
 
+describe('the title rule message', () => {
+  it.each([
+    ['createTodoSchema', createTodoSchema],
+    ['updateTodoSchema', updateTodoSchema],
+  ] as const)('%s names the control character rule', (_name, schema) => {
+    const result = schema.safeParse({ title: 'a\u0000b' });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.message)).toEqual([
+      'Title must not contain control characters',
+    ]);
+  });
+});
+
 describe('todoIdSchema', () => {
   it('accepts a UUID', () => {
     expect(todoIdSchema.safeParse(TODO_ID).success).toBe(true);

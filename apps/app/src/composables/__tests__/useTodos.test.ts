@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type * as TodosApi from "@/api/todos"
-import { ApiError, createTodo, deleteTodo, listTodos, updateTodo, type Todo } from "@/api/todos"
+import { ApiError } from "@/api/http"
+import { createTodo, deleteTodo, listTodos, updateTodo, type Todo } from "@/api/todos"
 import { useTodos } from "@/composables/useTodos"
 
 // The real client throws at load without VITE_API_BASE_URL. The composable never reaches it.
@@ -87,14 +88,14 @@ describe("useTodos", () => {
     expect(todos.value).toEqual([created, first, second])
   })
 
-  it("add returns true after a create and false when the create fails", async () => {
+  it("add returns created, failed, or skipped", async () => {
     const created: Todo = { ...first, id: "33333333-3333-4333-8333-333333333333" }
     vi.mocked(createTodo).mockResolvedValueOnce(created)
     vi.mocked(createTodo).mockRejectedValueOnce(new ApiError("Cannot reach the API"))
     const { add } = await loaded()
-    await expect(add("Buy bread")).resolves.toBe(true)
-    await expect(add("Buy bread")).resolves.toBe(false)
-    await expect(add("   ")).resolves.toBe(false)
+    await expect(add("Buy bread")).resolves.toBe("created")
+    await expect(add("Buy bread")).resolves.toBe("failed")
+    await expect(add("   ")).resolves.toBe("skipped")
   })
 
   it("add sends nothing while the list loads, so the load cannot drop the new row", async () => {
@@ -102,7 +103,7 @@ describe("useTodos", () => {
     vi.mocked(listTodos).mockReturnValueOnce(pending.promise)
     const { add, load } = useTodos()
     const running = load()
-    await expect(add("Buy bread")).resolves.toBe(false)
+    await expect(add("Buy bread")).resolves.toBe("skipped")
     expect(createTodo).not.toHaveBeenCalled()
     pending.resolve([first])
     await running
@@ -113,17 +114,6 @@ describe("useTodos", () => {
     await add("   ")
     expect(createTodo).not.toHaveBeenCalled()
   })
-
-  it.each(["a\u0000b", "a\u0001b", "a\tb", "a\u007Fb"])(
-    "add sends nothing and sets an error for the control character in %j",
-    async (title) => {
-      const { add, error } = await loaded()
-      await add(title)
-      expect(createTodo).not.toHaveBeenCalled()
-      expect(error.value).toBeInstanceOf(ApiError)
-      expect(error.value?.message).toBe("The title has a control character. Remove it.")
-    },
-  )
 
   it("toggle replaces the row and marks it busy during the call", async () => {
     const updated: Todo = { ...first, done: true, updatedAt: "2026-12-13T11:00:00.000Z" }
@@ -190,7 +180,7 @@ describe("useTodos", () => {
     const failure = new ApiError("Cannot reach the API")
     vi.mocked(createTodo).mockRejectedValueOnce(failure)
     const { todos, creating, error, add } = await loaded()
-    await add("New")
+    await expect(add("New")).resolves.toBe("failed")
     expect(error.value).toBe(failure)
     expect(creating.value).toBe(false)
     expect(todos.value).toEqual([first, second])

@@ -1,13 +1,8 @@
 import { ref, type Ref } from "vue"
-import { ApiError, createTodo, deleteTodo, listTodos, updateTodo, type Todo } from "@/api/todos"
+import { ApiError } from "@/api/http"
+import { createTodo, deleteTodo, listTodos, updateTodo, type Todo } from "@/api/todos"
 
-function hasControlCharacter(text: string): boolean {
-  for (const char of text) {
-    const code = char.charCodeAt(0)
-    if (code <= 0x1f || code === 0x7f) return true
-  }
-  return false
-}
+export type AddResult = "created" | "skipped" | "failed"
 
 export function useTodos(): {
   todos: Readonly<Ref<Todo[]>>
@@ -16,7 +11,7 @@ export function useTodos(): {
   busyIds: Readonly<Ref<Set<string>>>
   error: Readonly<Ref<ApiError | null>>
   load(): Promise<void>
-  add(title: string): Promise<boolean>
+  add(title: string): Promise<AddResult>
   toggle(todo: Todo): Promise<void>
   remove(todo: Todo): Promise<void>
 } {
@@ -67,25 +62,20 @@ export function useTodos(): {
     }
   }
 
-  /** Returns true when the to-do is created. The caller can then clear its draft. */
-  async function add(title: string): Promise<boolean> {
+  /** Returns "created" after the create, "failed" when the call fails, and "skipped" when it sends nothing. The caller clears its draft only on "created". */
+  async function add(title: string): Promise<AddResult> {
     const trimmed = title.trim()
     // A load that runs now could replace the list and drop the new row, so wait for it.
-    if (trimmed === "" || creating.value || loading.value) return false
-    // The API rejects U+0000–U+001F and U+007F. Stop the request here and tell the user why.
-    if (hasControlCharacter(trimmed)) {
-      error.value = new ApiError("The title has a control character. Remove it.")
-      return false
-    }
+    if (trimmed === "" || creating.value || loading.value) return "skipped"
     error.value = null
     creating.value = true
     try {
       const created = await createTodo(trimmed)
       todos.value = [created, ...todos.value]
-      return true
+      return "created"
     } catch (cause) {
       error.value = toApiError(cause)
-      return false
+      return "failed"
     } finally {
       creating.value = false
     }

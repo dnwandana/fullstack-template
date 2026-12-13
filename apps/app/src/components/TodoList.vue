@@ -29,13 +29,9 @@ onMounted(() => {
 })
 
 async function submit(): Promise<void> {
-  const title = draft.value.trim()
-  if (title === "" || creating.value || loading.value) return
-  if (await add(title)) {
-    draft.value = ""
-  } else {
-    addFailed.value = true
-  }
+  const result = await add(draft.value)
+  if (result === "created") draft.value = ""
+  else if (result === "failed") addFailed.value = true
 }
 
 function onEnter(event: KeyboardEvent): void {

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type * as TodosApi from "@/api/todos"
+import type * as HttpApi from "@/api/http"
 
 const todo = {
   id: "0b7c5a52-6f1e-4d3a-9c1b-2a4e5f6a7b8c",
@@ -12,12 +13,14 @@ const todo = {
 
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>
 let mod: typeof TodosApi
+let http: typeof HttpApi
 
 beforeEach(async () => {
   vi.stubEnv("VITE_API_BASE_URL", "http://api.test")
   fetchMock = vi.fn<typeof fetch>()
   vi.stubGlobal("fetch", fetchMock)
   mod = await import("@/api/todos")
+  http = await import("@/api/http")
 })
 
 afterEach(() => {
@@ -37,15 +40,15 @@ function sentRequest(): Request {
   return fetchMock.mock.calls[0]?.[0] as Request
 }
 
-async function failure(promise: Promise<unknown>): Promise<TodosApi.ApiError> {
+async function failure(promise: Promise<unknown>): Promise<HttpApi.ApiError> {
   const error = await promise.then(
     () => {
       throw new Error("expected a rejection")
     },
     (reason: unknown) => reason,
   )
-  expect(error).toBeInstanceOf(mod.ApiError)
-  return error as TodosApi.ApiError
+  expect(error).toBeInstanceOf(http.ApiError)
+  return error as HttpApi.ApiError
 }
 
 describe("to-do calls", () => {
@@ -140,6 +143,18 @@ describe("error mapping", () => {
     expect(error.message).not.toContain("undefined")
     expect(error.status).toBe(502)
     expect(error.requestId).toBe("edge-1")
+  })
+
+  it("maps a 200 HTML answer to 'Cannot reach the API' with no status", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response('<!doctype html><html><body><div id="app"></div></body></html>', {
+        status: 200,
+        headers: { "Content-Type": "text/html" },
+      }),
+    )
+    const error = await failure(mod.listTodos())
+    expect(error.message).toBe("Cannot reach the API")
+    expect(error.status).toBeUndefined()
   })
 
   it("maps a network TypeError to 'Cannot reach the API'", async () => {

@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { nextTick, ref } from "vue"
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils"
-import { ApiError, type Todo } from "@/api/todos"
+import { ApiError } from "@/api/http"
+import type { Todo } from "@/api/todos"
+import type { AddResult } from "@/composables/useTodos"
 import TodoList from "@/components/TodoList.vue"
 
 const first: Todo = {
@@ -27,7 +29,7 @@ function makeState() {
     busyIds: ref(new Set<string>()),
     error: ref<ApiError | null>(null),
     load: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
-    add: vi.fn<(title: string) => Promise<boolean>>().mockResolvedValue(true),
+    add: vi.fn<(title: string) => Promise<AddResult>>().mockResolvedValue("created"),
     toggle: vi.fn<(todo: Todo) => Promise<void>>().mockResolvedValue(undefined),
     remove: vi.fn<(todo: Todo) => Promise<void>>().mockResolvedValue(undefined),
   }
@@ -63,11 +65,11 @@ describe("TodoList", () => {
     expect(state.load).toHaveBeenCalledOnce()
   })
 
-  it("adds the trimmed title on Enter", async () => {
+  it("passes the raw draft to add on Enter", async () => {
     const wrapper = mount(TodoList)
     await titleInput(wrapper).setValue("  Buy bread  ")
     await titleInput(wrapper).trigger("keydown.enter")
-    expect(state.add).toHaveBeenCalledWith("Buy bread")
+    expect(state.add).toHaveBeenCalledWith("  Buy bread  ")
   })
 
   it("adds the title on a click on Add", async () => {
@@ -77,12 +79,16 @@ describe("TodoList", () => {
     expect(state.add).toHaveBeenCalledWith("Buy bread")
   })
 
-  it("sends nothing for a whitespace-only title", async () => {
+  it("keeps a whitespace-only draft and the input valid when add skips it", async () => {
+    state.add.mockResolvedValue("skipped")
     const wrapper = mount(TodoList)
     await titleInput(wrapper).setValue("   ")
     await titleInput(wrapper).trigger("keydown.enter")
     await addButton(wrapper).trigger("click")
-    expect(state.add).not.toHaveBeenCalled()
+    await flushPromises()
+    expect(state.add).toHaveBeenCalledWith("   ")
+    expect((titleInput(wrapper).element as HTMLInputElement).value).toBe("   ")
+    expect(titleInput(wrapper).attributes("aria-invalid")).toBeUndefined()
   })
 
   it("disables Add while a create runs", async () => {
@@ -146,7 +152,7 @@ describe("TodoList", () => {
   })
 
   it("keeps the draft and marks the input invalid when the add fails", async () => {
-    state.add.mockResolvedValueOnce(false)
+    state.add.mockResolvedValueOnce("failed")
     const wrapper = mount(TodoList)
     await titleInput(wrapper).setValue("Buy bread")
     await addButton(wrapper).trigger("click")
@@ -182,5 +188,17 @@ describe("TodoList", () => {
     expect(wrapper.text()).toContain("Loading…")
     expect(wrapper.text()).not.toContain("0 items")
     expect(addButton(wrapper).attributes("disabled")).toBeDefined()
+  })
+
+  it("an Enter during a load keeps the input valid", async () => {
+    state.loading.value = true
+    state.add.mockResolvedValueOnce("skipped")
+    const wrapper = mount(TodoList)
+    await titleInput(wrapper).setValue("Buy bread")
+    await titleInput(wrapper).trigger("keydown.enter")
+    await flushPromises()
+    expect(state.add).toHaveBeenCalledWith("Buy bread")
+    expect((titleInput(wrapper).element as HTMLInputElement).value).toBe("Buy bread")
+    expect(titleInput(wrapper).attributes("aria-invalid")).toBeUndefined()
   })
 })
