@@ -4,8 +4,9 @@ Monorepo root guidance. This file holds facts and invariants only. Procedures li
 [`README.md`](README.md). Per-app facts live in `apps/api/AGENTS.md` and `apps/app/AGENTS.md`.
 `apps/api/README.md` is the canonical reference for environment variables and routes.
 
-`CLAUDE.md` at every level is a symlink to the `AGENTS.md` beside it. Edit `AGENTS.md`. Never
-create a real `CLAUDE.md`. Cite code by symbol and file, never by line number.
+`AGENTS.md` is the only file for agent instructions. Do not add `CLAUDE.md`, `GEMINI.md`,
+`.cursorrules`, `.github/copilot-instructions.md`, or a symlink to `AGENTS.md`. Cite code by
+symbol and file, never by line number. Write prose in ASD-STE100 Simplified Technical English.
 
 Facts marked **(sync)** repeat in more than one file. Change every named place together.
 
@@ -14,6 +15,8 @@ Facts marked **(sync)** repeat in more than one file. Change every named place t
 - **Packages**: `apps/api` (`@fullstack/api`: the NestJS 12 API and the BullMQ worker, Drizzle
   ORM) and `apps/app` (`@fullstack/app`: Vue 3 and Vite). There is no shared package. The
   contract between them is the OpenAPI document.
+- **Job flow**: the API writes the row to PostgreSQL, then adds a job with the row id to BullMQ.
+  The worker takes the job from Redis.
 - **Package manager**: pnpm only, through the root `packageManager` pin. Run `pnpm <script>`.
   The one `npm` use is `npm i -g pnpm@<version>` in the two Dockerfiles. Never `yarn`.
 - **(sync)** Node `26.15.0`: `.nvmrc`, `engines.node` in the three `package.json` files (root,
@@ -43,11 +46,14 @@ Facts marked **(sync)** repeat in more than one file. Change every named place t
 
 ## Commands
 
-- Root tasks: `dev`, `build`, `lint`, `typecheck`, `test`, `format`, each with an `:api` and an
-  `:app` variant. Also `openapi`, `openapi:check`, and `test:e2e`.
 - `test` runs unit tests only. `test:e2e` runs the API e2e tests outside Turborepo, is never
   cached, and needs PostgreSQL, Redis, and `apps/api/.env.test`.
-- `vue-tsc -b` is the only type gate in `apps/app`. `vite build` alone never type-checks.
+- To run one test file, call Vitest in the package. The commands skip Turborepo and its cache.
+  - API unit: `pnpm --filter @fullstack/api exec vitest run src/todos/todos.service.spec.ts`
+  - API e2e:
+    `pnpm --filter @fullstack/api exec vitest run --config vitest.e2e.config.ts test/todos.e2e-spec.ts`
+  - App: `pnpm --filter @fullstack/app exec vitest run src/api/__tests__/todos.test.ts`
+  - Add `-t '<test name>'` to run only the tests with a matching name.
 - The `lint` script of `apps/app` rewrites files (`oxlint --fix`, then `eslint --fix`). The
   `lint` script of `apps/api` is read-only (`oxlint --type-aware`).
 - `format` in `apps/api` runs `prettier --write .` on the whole package. `format` in `apps/app`
