@@ -35,19 +35,5 @@ coverage
 # Vitest
 __screenshots__/
 
-# Environment variables
-.env
-.env.local
-.env.development
-.env.production
-
-# Playwright
-.playwright-cli/
-.playwright-mcp/
-
-# Coding Agents
-.agents/
-docs/
-
-# OpenAPI Spec
-openapi.json
+# Vite
+*.timestamp-*-*.mjs

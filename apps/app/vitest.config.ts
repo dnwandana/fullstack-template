@@ -1,14 +1,15 @@
-import { mergeConfig, defineConfig } from 'vitest/config'
-import viteConfig from './vite.config'
+import { fileURLToPath } from 'node:url'
+import { mergeConfig, defineConfig, configDefaults } from 'vitest/config'
+import viteConfig from './vite.config.ts'
 
-export default defineConfig((configEnv) =>
-  mergeConfig(viteConfig(configEnv), {
+export default mergeConfig(
+  viteConfig,
+  defineConfig({
     test: {
       environment: 'jsdom',
-      globals: true,
-      include: ['src/**/*.test.ts'],
       setupFiles: ['src/test/setup.ts'],
-      env: { TZ: 'UTC' },
+      exclude: [...configDefaults.exclude, 'e2e/**'],
+      root: fileURLToPath(new URL('./', import.meta.url)),
     },
   }),
 )

@@ -1,91 +1,96 @@
-/**
- * Todos API service
- * Handles all CRUD operations for todos within a project (multi-tenant)
- * All endpoints are scoped under /orgs/{orgId}/projects/{projectId}/todos
- */
+import { api } from "./client"
+import type { components } from "./schema"
 
-import type { Envelope, PaginatedEnvelope, Todo, Wire } from "@fullstack/contracts"
-import { request, type HttpResult } from "@/utils/http"
+export type Todo = components["schemas"]["Todo"]
 
-/**
- * Query params accepted by the todo list endpoint. Declared as `type`, not `interface`, so it
- * satisfies the index signature `QueryParams` requires — TypeScript grants an implicit index
- * signature to object type aliases but not to interface declarations.
- *
- * Server-side defaults: `page` 1, `limit` 10, `sort_by` `updated_at` (or `title`), `sort_order`
- * `desc`. `search` filters by title, case-insensitive, max 255 chars.
- */
-export type TodoListParams = {
-  page?: number
-  limit?: number
-  sort_by?: string
-  sort_order?: string
-  search?: string
+export class ApiError extends Error {
+  readonly requestId?: string
+  readonly status?: number
+
+  constructor(message: string, options: { status?: number; requestId?: string } = {}) {
+    super(message)
+    this.name = "ApiError"
+    this.status = options.status
+    this.requestId = options.requestId
+  }
 }
 
-/** The body `createTodo` and `updateTodo` send. */
-export type TodoInput = {
-  title: string
-  description?: string
-  is_completed?: boolean
+const UNREACHABLE = "Cannot reach the API"
+
+interface Result<T> {
+  data?: T
+  error?: unknown
+  response: Response
 }
 
-/** Build the base URL for todos scoped to an organization and project. */
-function basePath(orgId: string, projectId: string): string {
-  return `/orgs/${orgId}/projects/${projectId}/todos`
+function messageOf(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null) return undefined
+  const message = (error as { message?: unknown }).message
+  const text =
+    Array.isArray(message) && message.every((part) => typeof part === "string")
+      ? message.join("; ")
+      : message
+  // An empty message tells the user nothing, so the caller uses the HTTP fallback.
+  return typeof text === "string" && text !== "" ? text : undefined
 }
 
-/** Get paginated list of todos for a project. */
-export function getTodos(
-  orgId: string,
-  projectId: string,
-  params: TodoListParams = {},
-): Promise<HttpResult<PaginatedEnvelope<Wire<Todo>[]>>> {
-  return request.get<PaginatedEnvelope<Wire<Todo>[]>>(basePath(orgId, projectId), params)
+function requestIdOf(error: unknown, response: Response): string | undefined {
+  if (typeof error === "object" && error !== null) {
+    const id = (error as { requestId?: unknown }).requestId
+    if (typeof id === "string") return id
+  }
+  return response.headers.get("X-Request-Id") ?? undefined
 }
 
-/** Get a single todo by ID. */
-export function getTodoById(
-  orgId: string,
-  projectId: string,
-  todoId: string,
-): Promise<HttpResult<Envelope<Wire<Todo>>>> {
-  return request.get<Envelope<Wire<Todo>>>(`${basePath(orgId, projectId)}/${todoId}`)
+/** Runs one API call and turns every failure into an ApiError. */
+async function call<T>(run: () => Promise<Result<T>>): Promise<Result<T>> {
+  let result: Result<T>
+  try {
+    result = await run()
+  } catch {
+    throw new ApiError(UNREACHABLE)
+  }
+  const { error, response } = result
+  if (error !== undefined || !response.ok) {
+    throw new ApiError(messageOf(error) ?? `${UNREACHABLE} (HTTP ${response.status})`, {
+      status: response.status,
+      requestId: requestIdOf(error, response),
+    })
+  }
+  return result
 }
 
-/** Create a new todo within a project. */
-export function createTodo(
-  orgId: string,
-  projectId: string,
-  data: TodoInput,
-): Promise<HttpResult<Envelope<Wire<Todo>>>> {
-  return request.post<Envelope<Wire<Todo>>>(basePath(orgId, projectId), data)
+/** Runs one API call that must return a body. */
+async function callWithBody<T>(run: () => Promise<Result<T>>): Promise<T> {
+  const { data, response } = await call(run)
+  // A proxy can answer 2xx with an empty body. That is a failure, not a missing value.
+  if (data === undefined) {
+    throw new ApiError(`${UNREACHABLE} (HTTP ${response.status})`, {
+      status: response.status,
+      requestId: requestIdOf(undefined, response),
+    })
+  }
+  return data
 }
 
-/** Update an existing todo. */
-export function updateTodo(
-  orgId: string,
-  projectId: string,
-  todoId: string,
-  data: TodoInput,
-): Promise<HttpResult<Envelope<Wire<Todo>>>> {
-  return request.put<Envelope<Wire<Todo>>>(`${basePath(orgId, projectId)}/${todoId}`, data)
+export async function listTodos(): Promise<Todo[]> {
+  const data = await callWithBody(() => api.GET("/v1/todos"))
+  return data.items
 }
 
-/** Delete a single todo. */
-export function deleteTodo(
-  orgId: string,
-  projectId: string,
-  todoId: string,
-): Promise<HttpResult<Envelope<null>>> {
-  return request.del<Envelope<null>>(`${basePath(orgId, projectId)}/${todoId}`)
+export async function createTodo(title: string): Promise<Todo> {
+  return callWithBody(() => api.POST("/v1/todos", { body: { title } }))
 }
 
-/** Delete multiple todos. */
-export function deleteTodos(
-  orgId: string,
-  projectId: string,
-  ids: string[],
-): Promise<HttpResult<Envelope<null>>> {
-  return request.del<Envelope<null>>(basePath(orgId, projectId), { ids: ids.join(",") })
+export async function updateTodo(
+  id: string,
+  changes: { title?: string; done?: boolean },
+): Promise<Todo> {
+  return callWithBody(() =>
+    api.PATCH("/v1/todos/{id}", { params: { path: { id } }, body: changes }),
+  )
+}
+
+export async function deleteTodo(id: string): Promise<void> {
+  await call(() => api.DELETE("/v1/todos/{id}", { params: { path: { id } } }))
 }

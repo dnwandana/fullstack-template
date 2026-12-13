@@ -1,187 +1,119 @@
-/**
- * Todos composable - helpers for todo operations.
- * Bridges the todos store and UI components by providing modal state
- * and convenience wrappers around store actions.
- * Supports multi-tenant context via orgId and projectId.
- */
+import { ref, type Ref } from "vue"
+import { ApiError, createTodo, deleteTodo, listTodos, updateTodo, type Todo } from "@/api/todos"
 
-import { ref, computed } from "vue"
-import type { Todo, Wire } from "@fullstack/contracts"
-import type { TodoInput } from "@/api/todos"
-import { useTodosStore } from "@/stores/todos"
+function hasControlCharacter(text: string): boolean {
+  for (const char of text) {
+    const code = char.charCodeAt(0)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
 
-/**
- * Composable for managing todo CRUD operations, modal UI state,
- * pagination, sorting, searching, and multi-tenant context.
- */
-export function useTodos() {
-  const todosStore = useTodosStore()
+export function useTodos(): {
+  todos: Readonly<Ref<Todo[]>>
+  loading: Readonly<Ref<boolean>>
+  creating: Readonly<Ref<boolean>>
+  busyIds: Readonly<Ref<Set<string>>>
+  error: Readonly<Ref<ApiError | null>>
+  load(): Promise<void>
+  add(title: string): Promise<boolean>
+  toggle(todo: Todo): Promise<void>
+  remove(todo: Todo): Promise<void>
+} {
+  const todos = ref<Todo[]>([])
+  const loading = ref(false)
+  const creating = ref(false)
+  const busyIds = ref<Set<string>>(new Set())
+  const error = ref<ApiError | null>(null)
 
-  // ---------------------------------------------------------------------------
-  // Modal state
-  // ---------------------------------------------------------------------------
-
-  /** Whether the create/edit modal is visible */
-  const isModalVisible = ref(false)
-
-  /** The todo being edited, or null for create mode */
-  const editingTodo = ref<Wire<Todo> | null>(null)
-
-  // ---------------------------------------------------------------------------
-  // Computed
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Whether the modal is in edit mode (as opposed to create mode).
-   * Determined by checking if a todo is loaded for editing.
-   */
-  const isEditing = computed(() => !!editingTodo.value)
-
-  // ---------------------------------------------------------------------------
-  // Actions
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Set the multi-tenant context for todo operations.
-   * Must be called before performing any API-based action so that
-   * requests are scoped to the correct organization and project.
-   */
-  function setContext(orgId: string, projectId: string): void {
-    todosStore.setContext(orgId, projectId)
+  function toApiError(cause: unknown): ApiError {
+    return cause instanceof ApiError ? cause : new ApiError("Unexpected error")
   }
 
-  /**
-   * Clear all todo state and context.
-   * Resets the store to its initial defaults, including the multi-tenant
-   * context, pagination, sort, search, and selection state.
-   */
-  function clearAll(): void {
-    todosStore.clearAll()
+  function setBusy(id: string, busy: boolean): void {
+    const next = new Set(busyIds.value)
+    if (busy) next.add(id)
+    else next.delete(id)
+    busyIds.value = next
   }
 
-  /**
-   * Open the modal in create mode.
-   * Resets editingTodo so the form starts empty.
-   */
-  function openCreateModal(): void {
-    editingTodo.value = null
-    isModalVisible.value = true
+  function dropRow(id: string): void {
+    todos.value = todos.value.filter((item) => item.id !== id)
   }
 
-  /**
-   * Open the modal in edit mode with a shallow clone of the given todo.
-   * Cloning prevents the form from mutating the store state directly.
-   */
-  function openEditModal(todo: Wire<Todo>): void {
-    editingTodo.value = { ...todo }
-    isModalVisible.value = true
-  }
-
-  /**
-   * Close the modal and reset the editing state.
-   */
-  function closeModal(): void {
-    isModalVisible.value = false
-    editingTodo.value = null
-  }
-
-  /**
-   * Handle form submission for both create and update operations.
-   * Delegates to the appropriate store action based on whether we are editing
-   * an existing todo or creating a new one, then closes the modal.
-   * The ref is read into a local because control-flow analysis cannot narrow
-   * `editingTodo.value` through the `isEditing` computed. The local is
-   * behaviour-identical: `isEditing` is exactly `!!editingTodo.value`, and
-   * nothing awaits between the two reads.
-   */
-  async function handleSubmit(formData: TodoInput): Promise<void> {
-    const editing = editingTodo.value
-    if (editing) {
-      await todosStore.updateTodo(editing.id, formData)
-    } else {
-      await todosStore.createTodo(formData)
+  // Runs a write on one row. A 404 means the row is gone, so mutateRow drops the row and sets no error.
+  async function mutateRow(id: string, action: () => Promise<void>): Promise<void> {
+    error.value = null
+    setBusy(id, true)
+    try {
+      await action()
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 404) dropRow(id)
+      else error.value = toApiError(cause)
+    } finally {
+      setBusy(id, false)
     }
-    closeModal()
   }
 
-  /**
-   * Handle page or page size change by fetching the requested page.
-   */
-  function handlePageChange(page: number, pageSize: number): void {
-    todosStore.fetchTodos({ page, limit: pageSize })
+  async function load(): Promise<void> {
+    error.value = null
+    loading.value = true
+    try {
+      todos.value = await listTodos()
+    } catch (cause) {
+      error.value = toApiError(cause)
+    } finally {
+      loading.value = false
+    }
   }
 
-  /**
-   * Handle sort change by updating the sort params and re-fetching from page 1.
-   */
-  function handleSortChange(field: string, order: string): void {
-    todosStore.setSort(field, order)
-    todosStore.fetchTodos({ page: 1 })
+  /** Returns true when the to-do is created. The caller can then clear its draft. */
+  async function add(title: string): Promise<boolean> {
+    const trimmed = title.trim()
+    // A load that runs now could replace the list and drop the new row, so wait for it.
+    if (trimmed === "" || creating.value || loading.value) return false
+    // The API rejects U+0000–U+001F and U+007F. Stop the request here and tell the user why.
+    if (hasControlCharacter(trimmed)) {
+      error.value = new ApiError("The title has a control character. Remove it.")
+      return false
+    }
+    error.value = null
+    creating.value = true
+    try {
+      const created = await createTodo(trimmed)
+      todos.value = [created, ...todos.value]
+      return true
+    } catch (cause) {
+      error.value = toApiError(cause)
+      return false
+    } finally {
+      creating.value = false
+    }
   }
 
-  /**
-   * Handle search by updating the search query and re-fetching from page 1.
-   */
-  function handleSearch(value: string): void {
-    todosStore.setSearch(value)
-    todosStore.fetchTodos({ page: 1 })
+  function toggle(todo: Todo): Promise<void> {
+    return mutateRow(todo.id, async () => {
+      const updated = await updateTodo(todo.id, { done: !todo.done })
+      todos.value = todos.value.map((item) => (item.id === updated.id ? updated : item))
+    })
   }
 
-  /**
-   * Handle row selection change from the table component.
-   * Replaces the current selection with the provided row keys.
-   */
-  function handleSelectionChange(selectedRowKeys: string[]): void {
-    todosStore.selectedIds = selectedRowKeys
+  function remove(todo: Todo): Promise<void> {
+    return mutateRow(todo.id, async () => {
+      await deleteTodo(todo.id)
+      dropRow(todo.id)
+    })
   }
-
-  /**
-   * Check if a specific todo is currently selected.
-   */
-  function isSelected(todoId: string): boolean {
-    return todosStore.selectedIds.includes(todoId)
-  }
-
-  // ---------------------------------------------------------------------------
-  // Return
-  // ---------------------------------------------------------------------------
 
   return {
-    // Store state (exposed as computed for reactivity without direct mutation)
-    todos: computed(() => todosStore.todos),
-    pagination: computed(() => todosStore.pagination),
-    loading: computed(() => todosStore.loading),
-    selectedIds: computed(() => todosStore.selectedIds),
-    hasSelected: computed(() => todosStore.hasSelected),
-    selectedCount: computed(() => todosStore.selectedCount),
-    sortBy: computed(() => todosStore.sortBy),
-    sortOrder: computed(() => todosStore.sortOrder),
-    searchQuery: computed(() => todosStore.searchQuery),
-    currentTodo: computed(() => todosStore.currentTodo),
-    orgId: computed(() => todosStore.orgId),
-    projectId: computed(() => todosStore.projectId),
-    // Modal state
-    isModalVisible,
-    editingTodo,
-    isEditing,
-    // Actions — multi-tenant context
-    setContext,
-    clearAll,
-    // Actions — delegated directly from the store
-    fetchTodos: todosStore.fetchTodos,
-    fetchTodoById: todosStore.fetchTodoById,
-    deleteTodo: todosStore.deleteTodo,
-    bulkDelete: todosStore.bulkDelete,
-    clearCurrentTodo: todosStore.clearCurrentTodo,
-    // Actions — composable-level wrappers
-    openCreateModal,
-    openEditModal,
-    closeModal,
-    handleSubmit,
-    handlePageChange,
-    handleSortChange,
-    handleSearch,
-    handleSelectionChange,
-    isSelected,
+    todos,
+    loading,
+    creating,
+    busyIds,
+    error,
+    load,
+    add,
+    toggle,
+    remove,
   }
 }
