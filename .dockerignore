@@ -11,6 +11,11 @@ apps/api/dist
 coverage
 **/.turbo
 
+# tests: no image builds or runs them, so a test change must not invalidate a build layer
+apps/api/test
+apps/api/**/*.spec.ts
+apps/app/src/**/__tests__
+
 # env / secrets: patterns, so a new env file in any folder stays out of the build context
 **/.env
 **/.env.*
