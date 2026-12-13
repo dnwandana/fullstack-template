@@ -51,13 +51,8 @@ services:
     restart: unless-stopped
 
   api:
+    # The healthcheck comes from the image (apps/api/Dockerfile).
     <<: *api-service
-    healthcheck:
-      # Liveness, not readiness: a datastore outage must not make Docker restart the process.
-      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
 
   worker:
     <<: *api-service

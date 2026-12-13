@@ -45,7 +45,8 @@ COPY apps/api/drizzle ./drizzle
 COPY --from=build /repo/apps/api/dist ./dist
 USER node
 EXPOSE 3000
-# Liveness only. The worker service replaces this check in compose (port 3001).
+# Liveness, not readiness: a datastore outage must not make Docker restart the process.
+# This is the only api healthcheck. The compose worker service replaces it (port 3001).
 HEALTHCHECK --interval=10s --timeout=5s --retries=3 \
   CMD wget -qO- http://localhost:3000/health || exit 1
 # Migrations never run automatically. Run "node dist/migrate.js" as a release step.
