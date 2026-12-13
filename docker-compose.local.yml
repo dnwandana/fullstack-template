@@ -1,12 +1,40 @@
+# Local stack: app, api, worker, postgres, redis.
+# api and worker read .env.local. Compose reads POSTGRES_* from the root .env, not from .env.local.
+# Migrations never run automatically:
+#   docker compose -f docker-compose.local.yml run --rm api node dist/migrate.js
+
+x-api-service: &api-service
+  build:
+    context: .
+    dockerfile: apps/api/Dockerfile
+  image: fullstack-api
+  env_file:
+    - .env.local
+  environment:
+    # Pretty logs. The image holds pino-pretty as a runtime dependency.
+    NODE_ENV: development
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+  restart: unless-stopped
+
 services:
   app:
     build:
       context: .
       dockerfile: apps/app/Dockerfile
       args:
-        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+        # nginx/local.conf strips /api before it forwards to the api service.
+        VITE_API_BASE_URL: /api
     ports:
-      - "80:80"
+      - "127.0.0.1:80:80"
     volumes:
       - ./nginx/local.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
@@ -15,68 +43,58 @@ services:
     restart: unless-stopped
 
   api:
-    build:
-      context: .
-      dockerfile: apps/api/Dockerfile
-    env_file:
-      - .env.local
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+    <<: *api-service
     healthcheck:
-      # Liveness, not readiness: a DB outage should drop this instance out of the
-      # traffic pool, not make Docker keep restarting a healthy process.
-      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health/live || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 3
-    restart: unless-stopped
 
-  # Development database for the local stack. Compose reads ${POSTGRES_*}
-  # interpolations from the shell / a compose-root .env file — NOT from
-  # .env.local — so the literal defaults below are authoritative; override
-  # via environment or an .env file at the compose root if needed.
-  # DATABASE_URL in .env.local must use hostname "postgres" (the service name).
+  worker:
+    <<: *api-service
+    command: ["node", "dist/worker.js"]
+    healthcheck:
+      # WORKER_PORT (default 3001). Change both together.
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3001/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
   postgres:
     image: postgres:18-alpine
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-pg_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pg_password}
+      POSTGRES_USER: ${POSTGRES_USER:-app_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app_password}
       POSTGRES_DB: ${POSTGRES_DB:-fullstack_template}
+    ports:
+      # Host access for the e2e tests. Bind to 127.0.0.1 only.
+      - "127.0.0.1:5432:5432"
     volumes:
-      # PostgreSQL 18+ moved PGDATA to /var/lib/postgresql/<major>/docker and the
-      # image's VOLUME to /var/lib/postgresql. Mounting the old
-      # /var/lib/postgresql/data would leave the real data dir on an anonymous
-      # volume that Docker discards whenever the container is recreated.
+      # PostgreSQL 18 keeps PGDATA under /var/lib/postgresql. The old .../data path loses the
+      # data on each container recreate, with no error.
       - postgres_data:/var/lib/postgresql
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "pg_isready -U ${POSTGRES_USER:-pg_user} -d ${POSTGRES_DB:-fullstack_template}",
-        ]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-app_user} -d ${POSTGRES_DB:-fullstack_template}"]
       interval: 5s
       timeout: 3s
       retries: 10
     restart: unless-stopped
 
-  # Queue and rate-limit state for the local stack. No ${...} interpolation on purpose:
-  # Compose resolves those from the shell or a compose-root .env file, never from
-  # .env.local, so an interpolation here would silently expand to empty.
-  # REDIS_URL in .env.local must use hostname "redis" (the service name) — inside the
-  # api container localhost is the API process itself.
   redis:
     image: redis:8.8-alpine
-    restart: unless-stopped
+    # BullMQ needs both settings. A managed Redis needs the same settings.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      # Host access for the e2e tests. Bind to 127.0.0.1 only.
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 3s
       retries: 5
-    volumes:
-      - redis_data:/data
+    restart: unless-stopped
 
 volumes:
   postgres_data:

@@ -1,7 +1,6 @@
-# Rendered at container start by nginx's envsubst entrypoint.
-# Only ${DOMAIN} is substituted — nginx runtime vars ($host, $request_uri,
-# $remote_addr, $scheme, $proxy_add_x_forwarded_for) are NOT in the container
-# environment, so envsubst leaves them untouched.
+# Rendered at container start by the envsubst entrypoint of the nginx image.
+# Only ${DOMAIN} is substituted. The nginx variables are not in the container environment,
+# so envsubst leaves them as they are.
 
 server {
     listen 80;
@@ -19,6 +18,9 @@ server {
     ssl_ciphers         HIGH:!aNULL:!MD5;
 
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    # The app image cannot know the API origin, so the edge sends the CSP with it.
+    add_header Content-Security-Policy "default-src 'self'; connect-src 'self' https://api.${DOMAIN}; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; frame-ancestors 'none'" always;
+    add_header Referrer-Policy no-referrer always;
 
     location / {
         proxy_pass         http://app:80;
@@ -27,5 +29,8 @@ server {
         proxy_set_header   X-Real-IP         $remote_addr;
         proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
         proxy_set_header   X-Forwarded-Proto $scheme;
+        # Two CSP headers make the browser apply both. Hide the copies of the app image.
+        proxy_hide_header  Content-Security-Policy;
+        proxy_hide_header  Referrer-Policy;
     }
 }

@@ -1,13 +1,33 @@
-# Neither PostgreSQL nor Redis is part of the production topology — point
-# DATABASE_URL and REDIS_URL at managed/external instances instead.
-# The local stack (docker-compose.local.yml) ships both for development only.
+# Production stack: edge nginx, app, api, worker.
+# PostgreSQL and Redis are managed services. DATABASE_URL and REDIS_URL in .env point at them.
+# Migrations never run automatically. Release order:
+#   docker compose build
+#   docker compose run --rm api node dist/migrate.js
+#   docker compose up -d
+
+x-api-service: &api-service
+  build:
+    context: .
+    dockerfile: apps/api/Dockerfile
+  image: fullstack-api
+  env_file:
+    - .env
+  environment:
+    NODE_ENV: production
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+  restart: unless-stopped
+
 services:
   nginx:
     build:
       context: .
       dockerfile: nginx/Dockerfile
     environment:
-      DOMAIN: ${DOMAIN}
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
     ports:
       - "80:80"
       - "443:443"
@@ -26,20 +46,25 @@ services:
       context: .
       dockerfile: apps/app/Dockerfile
       args:
-        VITE_API_BASE_URL: https://api.${DOMAIN}
+        # Baked into the bundle at build time. A new DOMAIN needs a rebuild.
+        VITE_API_BASE_URL: https://api.${DOMAIN:?Set DOMAIN in .env}
     restart: unless-stopped
 
   api:
-    build:
-      context: .
-      dockerfile: apps/api/Dockerfile
-    env_file:
-      - .env
+    <<: *api-service
     healthcheck:
-      # Liveness, not readiness: a DB outage should drop this instance out of the
-      # traffic pool, not make Docker keep restarting a healthy process.
-      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health/live || exit 1"]
+      # Liveness, not readiness: a datastore outage must not make Docker restart the process.
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 3
-    restart: unless-stopped
+
+  worker:
+    <<: *api-service
+    command: ["node", "dist/worker.js"]
+    healthcheck:
+      # WORKER_PORT (default 3001). Information only: compose restarts on process exit.
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3001/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3

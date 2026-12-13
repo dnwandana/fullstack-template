@@ -1,0 +1,13 @@
+# Catch-all for a Host that is not app.${DOMAIN} or api.${DOMAIN}.
+# Without it, nginx sends such a request to the first vhost (the api vhost).
+server {
+    listen 80 default_server;
+    listen 443 ssl default_server;
+    server_name _;
+
+    # Refuse the TLS handshake, so this server needs no certificate.
+    ssl_reject_handshake on;
+
+    # 444 closes the connection with no response.
+    return 444;
+}

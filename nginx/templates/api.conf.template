@@ -1,6 +1,8 @@
-# Rendered at container start by nginx's envsubst entrypoint.
-# Only ${DOMAIN} is substituted — nginx runtime vars are NOT in the
-# container environment, so envsubst leaves them untouched.
+# Rendered at container start by the envsubst entrypoint of the nginx image.
+# Only ${DOMAIN} is substituted. The nginx variables are not in the container environment,
+# so envsubst leaves them as they are.
+# This vhost is an allowlist: /v1/ and = /health. Every other path is 404, so /ready, /docs,
+# /docs-json, and each future unversioned route stay internal. A new public path needs a rule here.
 
 server {
     listen 80;
@@ -19,47 +21,27 @@ server {
 
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 
-    location / {
-        proxy_pass         http://api:3000/api/;
-        proxy_http_version 1.1;
-        proxy_set_header   Connection "";
-        proxy_set_header   Host              $host;
-        proxy_set_header   X-Real-IP         $remote_addr;
-        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
-        proxy_set_header   X-Forwarded-Proto $scheme;
-        proxy_set_header   X-Request-Id      $request_id;
+    proxy_http_version 1.1;
+    proxy_set_header   Connection "";
+    proxy_set_header   Host              $host;
+    proxy_set_header   X-Real-IP         $remote_addr;
+    proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+    proxy_set_header   X-Forwarded-Proto $scheme;
+    proxy_set_header   X-Request-Id      $request_id;
+    # The API (helmet) sets its own HSTS header. The client sees only the edge copy above.
+    proxy_hide_header  Strict-Transport-Security;
 
-        # The API (helmet) sets its own HSTS header on every response; hide it
-        # so the edge's copy above is the only one the client sees.
-        proxy_hide_header  Strict-Transport-Security;
-
-        # Strip the upstream /api prefix from Set-Cookie paths so the clean
-        # URLs the browser uses (/v1/auth/..., /v1/orgs/...) match the cookies.
-        # The version segment stays: only /api is removed, never /v1.
-        # More specific path first — nginx uses the first matching rule.
-        #
-        # Mirrors ACCESS_COOKIE_PATH / REFRESH_COOKIE_PATH in
-        # apps/api/src/core/config/api-version.ts, which is the source of truth
-        # — nginx cannot import them, so the two path strings are duplicated
-        # here by hand and must be changed together.
-        proxy_cookie_path  /api/v1/auth /v1/auth;
-        proxy_cookie_path  /api/v1 /v1;
-
-        proxy_buffering    off;
+    # The API has no global prefix, so the path goes through unchanged.
+    location /v1/ {
+        proxy_pass http://api:3000;
     }
 
-    # /health is served at the API root (not under /api)
+    # Liveness only. An uptime probe here does not see PostgreSQL or Redis.
     location = /health {
-        proxy_pass         http://api:3000/health;
-        proxy_http_version 1.1;
-        proxy_set_header   Connection "";
-        proxy_set_header   Host              $host;
-        proxy_set_header   X-Real-IP         $remote_addr;
-        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
-        proxy_set_header   X-Forwarded-Proto $scheme;
-        proxy_set_header   X-Request-Id      $request_id;
+        proxy_pass http://api:3000;
+    }
 
-        # Same reason as the location / block above: the edge owns the only HSTS header.
-        proxy_hide_header  Strict-Transport-Security;
+    location / {
+        return 404;
     }
 }
