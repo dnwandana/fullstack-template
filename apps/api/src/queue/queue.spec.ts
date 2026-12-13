@@ -1,33 +1,16 @@
 import { BullModule } from '@nestjs/bullmq';
+import type { DynamicModule } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_JOB_OPTIONS,
-  jobIdFor,
-  TODO_CREATED_JOB,
-  TODOS_QUEUE,
-} from './queue.constants.js';
-import {
   producerConnection,
   QueueModule,
   workerConnection,
 } from './queue.module.js';
 
 const REDIS_URL = 'redis://localhost:6379/1';
-const TODO_ID = '0193f1c2-7d4e-7c3a-9f1b-2a6c5e8d4b10';
 
-describe('queue constants', () => {
-  it('names the queue and the job', () => {
-    expect(TODOS_QUEUE).toBe('todos');
-    expect(TODO_CREATED_JOB).toBe('todo.created');
-  });
-
-  it('builds a job id that BullMQ accepts', () => {
-    const id = jobIdFor(TODO_ID);
-    expect(id).toBe(`todo.created-${TODO_ID}`);
-    expect(id).not.toContain(':');
-    expect(Number.isInteger(Number(id))).toBe(false);
-  });
-
+describe('DEFAULT_JOB_OPTIONS', () => {
   it('sets the default job options', () => {
     expect(DEFAULT_JOB_OPTIONS).toEqual({
       attempts: 3,
@@ -56,9 +39,17 @@ describe('QueueModule', () => {
   it.each([
     ['forProducer', QueueModule.forProducer()],
     ['forWorker', QueueModule.forWorker()],
-  ])('%s is global and exports the queue', (_name, dynamicModule) => {
-    expect(dynamicModule.module).toBe(QueueModule);
-    expect(dynamicModule.global).toBe(true);
-    expect(dynamicModule.exports).toContain(BullModule);
-  });
+  ])(
+    '%s is global and registers only the connection',
+    (_name, dynamicModule) => {
+      expect(dynamicModule.module).toBe(QueueModule);
+      expect(dynamicModule.global).toBe(true);
+      expect(dynamicModule.exports).toContain(BullModule);
+      // One import: BullModule.forRootAsync. TodosQueueModule registers the todos queue.
+      expect(dynamicModule.imports).toHaveLength(1);
+      const [root] = dynamicModule.imports as DynamicModule[];
+      expect(root.module).toBe(BullModule);
+      expect(root.global).toBe(true);
+    },
+  );
 });

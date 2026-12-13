@@ -5,7 +5,7 @@ import { HealthIndicatorService } from '@nestjs/terminus';
 import { Queue } from 'bullmq';
 import { sql } from 'drizzle-orm';
 import type { Database } from '../db/db.module.js';
-import { TODOS_QUEUE } from '../queue/queue.constants.js';
+import { TODOS_QUEUE } from '../todos/todos.queue.js';
 
 // Terminus logs the details of a failed check. The fixed message replaces the
 // error text, which can name the host or hold a credential.

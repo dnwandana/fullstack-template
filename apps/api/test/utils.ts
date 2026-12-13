@@ -8,7 +8,7 @@ import { sql } from 'drizzle-orm';
 import { configureApp } from '../src/configure-app.js';
 import type { Database } from '../src/db/db.module.js';
 import { todos } from '../src/db/schema.js';
-import { TODOS_QUEUE } from '../src/queue/queue.constants.js';
+import { TODOS_QUEUE } from '../src/todos/todos.queue.js';
 
 /** Builds the app as main.ts does (same options), with no port. Call app.close() in afterAll. */
 export async function createTestApp(): Promise<NestExpressApplication> {

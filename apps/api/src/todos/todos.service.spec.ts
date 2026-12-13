@@ -10,7 +10,7 @@ import {
   vi,
   type MockInstance,
 } from 'vitest';
-import { TODOS_QUEUE } from '../queue/queue.constants.js';
+import { TODOS_QUEUE } from './todos.queue.js';
 import { TodosRepository } from './todos.repository.js';
 import type { Todo } from './todos.schemas.js';
 import {

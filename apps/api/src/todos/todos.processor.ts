@@ -1,11 +1,12 @@
 import { Logger } from '@nestjs/common';
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import type { Job } from 'bullmq';
+import { errorCodes } from '../common/error-codes.js';
 import {
   TODO_CREATED_JOB,
   TODOS_QUEUE,
   type TodoCreatedPayload,
-} from '../queue/queue.constants.js';
+} from './todos.queue.js';
 
 @Processor(TODOS_QUEUE)
 export class TodoProcessor extends WorkerHost {
@@ -16,7 +17,8 @@ export class TodoProcessor extends WorkerHost {
       case TODO_CREATED_JOB:
         // A real job loads the row here, then sends an email or calls a webhook. A missing row
         // (deleted after the enqueue) counts as done. Keep the job idempotent: BullMQ can run it
-        // again after a crash.
+        // again after a crash. Do not put user data in an error message: BullMQ keeps it as
+        // `failedReason` in Redis.
         this.logger.log({
           msg: 'todo created',
           todoId: job.data.todoId,
@@ -37,7 +39,7 @@ export class TodoProcessor extends WorkerHost {
       jobId: job.id,
       attemptsMade: job.attemptsMade,
       errorName: error.name,
-      errorMessage: error.message,
+      ...errorCodes(error),
     });
   }
 }

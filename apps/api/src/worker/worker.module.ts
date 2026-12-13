@@ -1,27 +1,20 @@
 import { Module } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { LoggerModule } from 'nestjs-pino';
-import { configModule, type Env } from '../config/env.js';
-import { buildLoggerParams } from '../common/logger.js';
+import { configModule } from '../config/env.js';
+import { loggerModule } from '../common/logger.js';
 import { DbModule } from '../db/db.module.js';
 import { HealthModule } from '../health/health.module.js';
 import { QueueModule } from '../queue/queue.module.js';
-import { TodoProcessor } from './todo.processor.js';
+import { TodoProcessor } from '../todos/todos.processor.js';
+import { TodosQueueModule } from '../todos/todos.queue.js';
 
 // The worker serves /health and /ready only. Never import TodosModule or the throttler here.
 @Module({
   imports: [
     configModule(),
-    LoggerModule.forRootAsync({
-      inject: [ConfigService],
-      useFactory: (config: ConfigService<Env, true>) =>
-        buildLoggerParams({
-          NODE_ENV: config.get('NODE_ENV', { infer: true }),
-          LOG_LEVEL: config.get('LOG_LEVEL', { infer: true }),
-        }),
-    }),
+    loggerModule({ reuseHttpLogger: false }),
     DbModule,
     QueueModule.forWorker(),
+    TodosQueueModule,
     HealthModule,
   ],
   providers: [TodoProcessor],

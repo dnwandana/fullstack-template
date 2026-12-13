@@ -1,12 +1,8 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
-import {
-  jobIdFor,
-  TODO_CREATED_JOB,
-  TODOS_QUEUE,
-} from '../queue/queue.constants.js';
 import { TodosRepository } from './todos.repository.js';
+import { jobIdFor, TODO_CREATED_JOB, TODOS_QUEUE } from './todos.queue.js';
 import type {
   CreateTodo,
   Todo,
@@ -51,7 +47,11 @@ export class TodosService {
     }
   }
 
-  /** Enqueues todo.created and never throws: the row already exists, so the caller still gets the to-do. */
+  /**
+   * Enqueues todo.created and never throws: the row already exists, so the caller still gets
+   * the to-do. Keep the race: when Redis is down since the API started, `add()` waits for the
+   * `ready` event and sends no command, so the ioredis `commandTimeout` never starts a timer.
+   */
   private async enqueueCreated(todoId: string): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, reject) => {

@@ -3,11 +3,13 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { Queue } from 'bullmq';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { RedisHealthIndicator } from '../src/health/health.indicators.js';
 import {
   jobIdFor,
   TODO_CREATED_JOB,
   TODOS_QUEUE,
-} from '../src/queue/queue.constants.js';
+} from '../src/todos/todos.queue.js';
+import { TodosService } from '../src/todos/todos.service.js';
 import { createTestApp, resetState } from './utils.js';
 
 const MISSING_ID = '00000000-0000-4000-8000-000000000000';
@@ -46,6 +48,16 @@ describe('Todos routes (e2e)', () => {
 
   const http = () => request(app.getHttpServer());
   const create = (title: string) => http().post('/v1/todos').send({ title });
+
+  it('injects one todos Queue into TodosService and RedisHealthIndicator', () => {
+    const serviceQueue = app.get(TodosService)['queue'];
+    const healthQueue = app.get(RedisHealthIndicator)['queue'];
+
+    expect(serviceQueue).toBeDefined();
+    expect(healthQueue).toBe(serviceQueue);
+    // resetState() obliterates this Queue, so it must be the same instance.
+    expect(app.get<Queue>(getQueueToken(TODOS_QUEUE))).toBe(serviceQueue);
+  });
 
   describe('GET /v1/todos', () => {
     it('answers 200 { items: [] } and X-Request-Id on an empty table', async () => {
@@ -150,6 +162,9 @@ describe('Todos routes (e2e)', () => {
         .send({ title: 'a\u0000b' });
 
       expectErrorBody(res, 400, 'Bad Request');
+      expect(res.body.message).toEqual([
+        'title: Title must not contain control characters',
+      ]);
     });
 
     it('answers 400 for an id that is not a UUID', async () => {

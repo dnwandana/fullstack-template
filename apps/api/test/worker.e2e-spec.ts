@@ -9,7 +9,7 @@ import {
   jobIdFor,
   TODO_CREATED_JOB,
   TODOS_QUEUE,
-} from '../src/queue/queue.constants.js';
+} from '../src/todos/todos.queue.js';
 import { resetState } from './utils.js';
 
 async function freePort(): Promise<number> {

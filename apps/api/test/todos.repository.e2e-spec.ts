@@ -7,6 +7,7 @@ import { configModule } from '../src/config/env.js';
 import { DbModule, type Database } from '../src/db/db.module.js';
 import { todos } from '../src/db/schema.js';
 import { QueueModule } from '../src/queue/queue.module.js';
+import { TodosQueueModule } from '../src/todos/todos.queue.js';
 import { TodosRepository } from '../src/todos/todos.repository.js';
 import { resetState } from './utils.js';
 
@@ -20,9 +21,15 @@ describe('TodosRepository (e2e)', () => {
 
   beforeAll(async () => {
     // TodosModule joins AppModule only in task 17, so this module wires the repository itself.
-    // QueueModule is here because resetState() obliterates the todos queue.
+    // TodosQueueModule is here because resetState() obliterates the todos queue.
+    // QueueModule gives that queue its Redis connection.
     const moduleRef = await Test.createTestingModule({
-      imports: [configModule(), DbModule, QueueModule.forProducer()],
+      imports: [
+        configModule(),
+        DbModule,
+        QueueModule.forProducer(),
+        TodosQueueModule,
+      ],
       providers: [TodosRepository],
     }).compile();
     app = moduleRef.createNestApplication();

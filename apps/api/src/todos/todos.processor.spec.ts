@@ -9,8 +9,8 @@ import {
   vi,
   type MockInstance,
 } from 'vitest';
-import type { TodoCreatedPayload } from '../queue/queue.constants.js';
-import { TodoProcessor } from './todo.processor.js';
+import { TodoProcessor } from './todos.processor.js';
+import type { TodoCreatedPayload } from './todos.queue.js';
 
 const TODO_ID = '3f1c9a1e-2b7d-4c8e-9f00-1a2b3c4d5e6f';
 const JOB_ID = `todo.created-${TODO_ID}`;
@@ -82,18 +82,37 @@ describe('TodoProcessor', () => {
       expect(logError).not.toHaveBeenCalled();
     });
 
-    it('logs ids, attemptsMade, and the error on the last attempt', () => {
-      processor.onFailed(fakeJob({ attemptsMade: 3 }), new TypeError('boom'));
+    it('logs ids, attemptsMade, and the error codes on the last attempt, with no message text', () => {
+      const cause = Object.assign(
+        new Error(
+          'duplicate key value violates unique constraint "todos_pkey"',
+        ),
+        { code: '23505' },
+      );
+      const error = Object.assign(
+        new Error(
+          'Failed query: insert into "todos" ("title") values ($1)\nparams: Buy milk',
+          { cause },
+        ),
+        { name: 'DrizzleQueryError', code: 'E_QUERY' },
+      );
+
+      processor.onFailed(fakeJob({ attemptsMade: 3 }), error);
 
       expect(logError).toHaveBeenCalledTimes(1);
       expect(logError).toHaveBeenCalledWith({
         msg: 'job failed',
         jobId: JOB_ID,
         attemptsMade: 3,
-        errorName: 'TypeError',
-        errorMessage: 'boom',
+        errorName: 'DrizzleQueryError',
+        errorCode: 'E_QUERY',
+        causeCode: '23505',
       });
-      expect(JSON.stringify(logError.mock.calls)).not.toContain(TITLE);
+      const logged = JSON.stringify(logError.mock.calls);
+      expect(logged).not.toContain('Failed query');
+      expect(logged).not.toContain('Buy milk');
+      expect(logged).not.toContain('duplicate key');
+      expect(logged).not.toContain(TITLE);
     });
 
     it('treats a job without an attempts option as one attempt', () => {

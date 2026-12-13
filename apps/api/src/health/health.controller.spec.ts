@@ -4,9 +4,13 @@ import { ConsoleLogger, Logger } from '@nestjs/common';
 import { TerminusModule } from '@nestjs/terminus';
 import { Test } from '@nestjs/testing';
 import type { Request, Response } from 'express';
-import { describe, expect, it, vi } from 'vitest';
-import { TODOS_QUEUE } from '../queue/queue.constants.js';
-import { HealthController, readyBodySchema } from './health.controller.js';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { TODOS_QUEUE } from '../todos/todos.queue.js';
+import {
+  HealthController,
+  readyBodySchema,
+  type ReadyBody,
+} from './health.controller.js';
 import {
   DbHealthIndicator,
   RedisHealthIndicator,
@@ -144,4 +148,17 @@ describe('HealthController', () => {
     expect(performance.now() - started).toBeLessThan(1500);
     expect(body.details.redis).toEqual({ status: 'down' });
   }, 5000);
+});
+
+describe('ReadyBody', () => {
+  it('is the output type of readyBodySchema', () => {
+    expectTypeOf<ReadyBody>().toEqualTypeOf<{
+      status: 'ok' | 'error';
+      details: {
+        db: { status: 'up' | 'down' };
+        redis: { status: 'up' | 'down' };
+      };
+      requestId: string;
+    }>();
+  });
 });

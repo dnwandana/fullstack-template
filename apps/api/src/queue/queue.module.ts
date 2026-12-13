@@ -1,9 +1,16 @@
 import { BullModule } from '@nestjs/bullmq';
 import { type DynamicModule, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { ConnectionOptions } from 'bullmq';
+import type { ConnectionOptions, JobsOptions } from 'bullmq';
 import type { Env } from '../config/env.js';
-import { DEFAULT_JOB_OPTIONS, TODOS_QUEUE } from './queue.constants.js';
+
+/** `attempts: 3` means 3 runs in total, not 3 retries. */
+export const DEFAULT_JOB_OPTIONS: JobsOptions = {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 1000 },
+  removeOnComplete: 100,
+  removeOnFail: 500,
+};
 
 /**
  * BullMQ advises `enableOfflineQueue: false` for a producer on an HTTP path. Without it,
@@ -42,10 +49,6 @@ export class QueueModule {
           useFactory: (config: ConfigService<Env, true>) => ({
             connection: profile(config.get('REDIS_URL', { infer: true })),
           }),
-        }),
-        BullModule.registerQueue({
-          name: TODOS_QUEUE,
-          defaultJobOptions: DEFAULT_JOB_OPTIONS,
         }),
       ],
       exports: [BullModule],
