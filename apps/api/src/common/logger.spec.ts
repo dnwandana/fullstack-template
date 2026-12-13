@@ -1,10 +1,13 @@
+import type { FactoryProvider } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Writable } from 'node:stream';
+import { PARAMS_PROVIDER_TOKEN, type Params } from 'nestjs-pino';
 import { type Options, pinoHttp } from 'pino-http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../config/env.js';
-import { buildLoggerParams } from './logger.js';
+import { buildLoggerParams, loggerModule } from './logger.js';
 import { genReqId, REQUEST_ID_PATTERN } from './request-id.js';
 
 function options(env: Pick<Env, 'NODE_ENV' | 'LOG_LEVEL'>): Options {
@@ -41,6 +44,44 @@ describe('buildLoggerParams', () => {
       paths: ['req.headers.authorization', 'req.headers.cookie'],
       remove: true,
     });
+  });
+});
+
+function paramsProvider(reuseHttpLogger: boolean): FactoryProvider<Params> {
+  const provider = loggerModule({ reuseHttpLogger }).providers?.find(
+    (item) =>
+      typeof item === 'object' &&
+      item !== null &&
+      'provide' in item &&
+      item.provide === PARAMS_PROVIDER_TOKEN,
+  );
+  return provider as FactoryProvider<Params>;
+}
+
+const config = {
+  get: (key: 'NODE_ENV' | 'LOG_LEVEL') =>
+    ({ NODE_ENV: 'production', LOG_LEVEL: 'warn' })[key],
+};
+
+describe('loggerModule', () => {
+  it('reads NODE_ENV and LOG_LEVEL from ConfigService', () => {
+    const provider = paramsProvider(false);
+    expect(provider.inject).toEqual([ConfigService]);
+    const params = provider.useFactory(config) as Params;
+    const opts = params.pinoHttp as Options;
+    expect(opts.level).toBe('warn');
+    expect(opts.transport).toBeUndefined();
+    expect(opts.genReqId).toBe(genReqId);
+  });
+
+  it('reuses the pino-http of configureApp when reuseHttpLogger is true', () => {
+    const params = paramsProvider(true).useFactory(config) as Params;
+    expect(params.useExisting).toBe(true);
+  });
+
+  it('sets no useExisting key when reuseHttpLogger is false', () => {
+    const params = paramsProvider(false).useFactory(config) as Params;
+    expect(params).not.toHaveProperty('useExisting');
   });
 });
 
