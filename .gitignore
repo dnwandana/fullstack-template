@@ -12,7 +12,7 @@ node_modules/
 .playwright-mcp/
 
 # Coding agents
-.agents/
+.claude/
 .superpowers/
 docs/
 skills-lock.json
