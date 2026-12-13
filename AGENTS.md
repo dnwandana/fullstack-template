@@ -21,7 +21,9 @@ Facts marked **(sync)** repeat in more than one file. Change every named place t
   The one `npm` use is `npm i -g pnpm@<version>` in the two Dockerfiles. Never `yarn`.
 - **(sync)** Node `26.15.0`: `.nvmrc`, `engines.node` in the three `package.json` files (root,
   api, app), and `node:26.15.0-alpine` in `apps/api/Dockerfile` and `apps/app/Dockerfile`.
-  `engineStrict: true` makes the gate hard.
+  `engineStrict: true` makes the gate hard. The rule also covers the Node major of the type
+  packages: `@types/node` 26.x in `apps/api` and `apps/app`, and `@tsconfig/node26` in
+  `apps/app`. For these packages, the rule syncs the major version, not the range.
 - **(sync)** The pnpm version: `packageManager` in the root `package.json` and the
   `npm i -g pnpm@<version>` line in the two Dockerfiles.
 - **Supply chain**: `pnpm-workspace.yaml` sets `minimumReleaseAge: 4320`,
@@ -32,13 +34,16 @@ Facts marked **(sync)** repeat in more than one file. Change every named place t
 - **Versions**: the newest version on the npm `latest` tag that is at least 3 days old.
   Exceptions: `drizzle-orm` stays on 0.45. TypeScript stays on 6.0.x until the toolchain
   supports 7.
-- **Turborepo runs in strict env mode.** The `env` arrays on `build` and `test` in `turbo.json`
-  list the API variables. A variable that is not on the list is `undefined` inside the task.
-  The `build` array also lists `VITE_API_BASE_URL`. The `build` inputs add `.env*`, so a
-  changed `.env` file invalidates the cached build.
+- **Turborepo runs in strict env mode.** A variable that is not in an `env` array of
+  `turbo.json` is `undefined` inside the task, except `NODE_ENV` (`globalEnv`) and `VITE_*`
+  (Turborepo infers Vite in both packages). No task lists an API variable: `nest build`
+  reads none, and the unit tests use stubs, defaults, and `PLACEHOLDER_ENV`. `build.env`
+  lists `VITE_API_BASE_URL`, the one variable that a build reads. The `build` inputs add
+  `.env*`, so a changed `.env` file invalidates the cached build.
 - **(sync)** An API env var touches six places: `apps/api/src/config/env.ts`,
   `apps/api/.env.example`, `apps/api/.env.test.example`, `/.env.example` when Docker needs it,
-  both `env` arrays in `turbo.json`, and the table in `apps/api/README.md`.
+  `PLACEHOLDER_ENV` in `apps/api/src/openapi.ts` when the variable is required and has no
+  default, and the table in `apps/api/README.md`.
 - **Generated files**: `apps/api/openapi.json` and `apps/app/src/api/schema.d.ts` are tracked
   and never edited or reformatted. Prettier, ESLint, and oxlint ignore them. Run `pnpm openapi`
   after an API change. Run `pnpm openapi:check` before you hand over a change. It compares with
@@ -76,11 +81,12 @@ Facts marked **(sync)** repeat in more than one file. Change every named place t
   18 moved `PGDATA`. The old path loses data on every container recreate, with no error.
 - **(sync)** Redis needs `appendonly yes` and `maxmemory-policy noeviction` (BullMQ): the local
   compose command and the managed Redis settings.
-- **(sync)** Paths: the API has no global prefix. `nginx/local.conf` strips `/api`.
+- **(sync)** Paths: the API has no global prefix. `nginx/local-api.conf` strips `/api`.
   `api.conf.template` forwards `/v1/` and `= /health` only. A new public path needs an edge
   rule.
 - **(sync)** Health paths and ports: `/health`, `/ready`, `3000`, and `3001` appear in the
-  health controller, the Dockerfile and compose healthchecks, and the nginx files.
+  health controller, the Dockerfile healthcheck, the compose `worker` healthcheck, and the
+  nginx files.
 - The API listens with no host argument in `apps/api/src/main.ts` (IPv4 and IPv6). The
   `localhost` healthchecks depend on this.
 - TLS: one wildcard pair in `certs/`: `<DOMAIN>.fullchain.pem` and `<DOMAIN>.privkey.pem`.
@@ -91,7 +97,8 @@ Facts marked **(sync)** repeat in more than one file. Change every named place t
 - `docker-compose.yml` stops when `DOMAIN` is not set.
 - nginx sets `X-Request-Id` to its own `$request_id` in both stacks. A value from the client does
   not reach the API.
-- The SPA CSP names the API origin in `connect-src`. The edge `app.conf.template` hides the CSP
-  of the app image and sends its own.
+- **(sync)** The SPA CSP: `apps/app/nginx.conf` (the image and the local stack) and
+  `nginx/templates/app.conf.template` (the production edge). The edge copy hides the CSP of the
+  image and adds the API origin to `connect-src`. Change both copies together.
 - `VITE_API_BASE_URL` is baked into the app image at build time. A change needs a rebuild.
 - Migrations never run automatically. Release order: build, migrate, up.

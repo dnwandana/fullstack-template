@@ -33,8 +33,10 @@ A new API variable touches these places:
 - `apps/api/.env.example`
 - `apps/api/.env.test.example`
 - `/.env.example`, when Docker needs the variable
-- both `env` arrays in `turbo.json` (`build` and `test`)
+- `PLACEHOLDER_ENV` in `apps/api/src/openapi.ts`, when the variable is required and has no default
 - the table in this file
+
+Do not add an API variable to `turbo.json`. `nest build` reads none.
 
 ## Routes
 

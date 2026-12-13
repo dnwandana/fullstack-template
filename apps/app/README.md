@@ -14,8 +14,10 @@ components. It has no router, no store, and no form library.
 
 ## Scripts
 
-Run each script from the repository root with `pnpm --filter @fullstack/app <script>`.
-The root `package.json` has short forms, for example `pnpm dev:app`.
+Run `dev`, `build`, `typecheck`, `test`, `lint`, and `format` from the repository root through
+Turborepo, for example `pnpm turbo run test --filter=@fullstack/app`. Turborepo then applies
+its cache and the strict env mode. Run `preview` and `api:types` with
+`pnpm --filter @fullstack/app <script>`. They are not Turborepo tasks.
 
 | Script      | Command                                                             | What it does                                         |
 | ----------- | ------------------------------------------------------------------- | ---------------------------------------------------- |
@@ -33,16 +35,18 @@ The `lint` script rewrites files. The `format` script skips the vendored files i
 
 ## Data flow
 
-`TodoList.vue` → `useTodos()` → `api/todos.ts` → `api/client.ts`
+`TodoList.vue` → `useTodos()` → `api/todos.ts` → `api/http.ts` and `api/client.ts`
 
 - `client.ts` is an `openapi-fetch` client. Every request stops after 10 s.
-- `todos.ts` maps every failure to one `ApiError`. The error has a message and an optional
-  `requestId`.
+- `todos.ts` holds the `Todo` type and the four calls.
+- `http.ts` holds `ApiError`, `call`, and `callWithBody`. It maps every failure to one
+  `ApiError`. The error has a message and an optional `requestId`.
 - The message is the `message` of a JSON error body. The code joins a string array with "; ".
 - The message is `"Cannot reach the API (HTTP <status>)"` when the body is not the error shape.
   An nginx 502 page is an example.
 - The message is `"Cannot reach the API"` for a network error or a timeout.
 - The page shows the error inline with `role="alert"` and the `requestId`.
+- The API checks the title. The page shows the API message.
 - The "Add" button is disabled while a create runs.
 - A row is disabled while its update or delete runs.
 - Writes update the local list from the response.
@@ -63,5 +67,9 @@ value into the bundle, so a new value needs a rebuild.
 
 `nginx.conf` serves the SPA. It falls back to `index.html`. It sets long cache headers for
 assets. It sets the `Content-Security-Policy` and `Referrer-Policy` headers.
+
+`nginx.conf` includes `/etc/nginx/snippets/*.conf` in its `server` block. The local compose
+stack mounts `nginx/local-api.conf` there, so the local `app` service forwards `/api/` and
+`/health` to the API. Production never mounts this folder.
 
 The production edge replaces the CSP with a CSP that names the API origin in `connect-src`.

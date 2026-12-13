@@ -9,18 +9,24 @@ no store, no form library, no dark mode.
 
 ## Layers
 
-- `TodoList.vue` → `useTodos()` → `api/todos.ts` → `api/client.ts`.
+- `TodoList.vue` → `useTodos()` → `api/todos.ts` → `api/http.ts` and `api/client.ts`.
 - Components hold no HTTP calls.
 - `api/client.ts` throws at load when `VITE_API_BASE_URL` is empty. Every request stops after
   10 s (`REQUEST_TIMEOUT_MS`).
-- `api/todos.ts` maps every failure to one `ApiError`. No call returns a raw `openapi-fetch`
-  error.
+- `api/http.ts` maps every failure to one `ApiError`. No call returns a raw `openapi-fetch`
+  error. `api/http.ts` does not import `api/client.ts`, so `ApiError` loads with no
+  `VITE_API_BASE_URL`.
+- `api/todos.ts` holds the `Todo` type and the four calls. It does not re-export `ApiError`.
 - `useTodos()` returns plain refs, not `readonly()` wrappers.
 - Writes update the local list from the response. They do not reload the list.
-- `add()` returns `true` when it creates the to-do. The page clears the draft only then, and
-  marks the input `aria-invalid` after a failed add.
-- `add()` sends nothing while `load()` runs. A late load result would otherwise drop the new row.
+- `add()` returns an `AddResult`: `"created"`, `"skipped"`, or `"failed"`. The page clears the
+  draft only on `"created"`. It marks the input `aria-invalid` only on `"failed"`.
+- `add()` owns the guard. It sends nothing and returns `"skipped"` for an empty title, while a
+  create runs, and while `load()` runs. A late load result would otherwise drop the new row.
+  The page calls `add()` with the raw draft.
 - An Enter that ends an IME composition does not submit the draft.
+- The API checks the title. The page shows the API message. The app has no copy of the title
+  rule.
 
 ## Generated types
 
@@ -43,8 +49,14 @@ no store, no form library, no dark mode.
 - `vue-tsc -b` is the only type gate. `vite build` alone never type-checks. Keep the
   `vue-tsc -b && vite build` chain.
 - `VITE_API_BASE_URL` is baked into the bundle at build time.
-- `nginx.conf` sets the CSP and `Referrer-Policy` of the image. The production edge replaces
-  the CSP.
+- **(sync)** `nginx.conf` sets the CSP and `Referrer-Policy` of the image.
+  `nginx/templates/app.conf.template` hides this CSP at the production edge and sends its own
+  CSP with the API origin in `connect-src`. Change both CSP copies together.
+- `nginx.conf` has `include /etc/nginx/snippets/*.conf;` in its `server` block. nginx accepts a
+  glob with no match, so the image runs with no snippet. The local compose stack mounts
+  `nginx/local-api.conf` there for the `/api/` proxy.
+- Production never mounts `/etc/nginx/snippets`. The edge forwards every path of the app host
+  to this image, so a snippet in that folder is public.
 
 ## Testing
 

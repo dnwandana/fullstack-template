@@ -3,8 +3,6 @@
 This is a minimal starter. It has one Vue page, one NestJS API with four to-do routes, and one
 BullMQ worker. A new project replaces the to-do feature with its first real feature.
 
-Looking for multi-tenant auth and RBAC? See the tag `v1-saas`.
-
 ## Documentation map
 
 | File                                       | Content                                                  |
@@ -56,8 +54,9 @@ The database in `DATABASE_URL` must exist. The UI runs on `http://localhost:8080
 | `pnpm openapi:check`  | Fails when a generated OpenAPI file differs from the API               |
 | `pnpm test:e2e`       | Runs the API e2e tests. Needs PostgreSQL, Redis, and `apps/api/.env.test`. Runs outside Turborepo |
 
-Each of `dev`, `build`, `lint`, `typecheck`, `test`, and `format` has an `:api` and an `:app`
-variant. For example, run `pnpm lint:api`.
+To run a task for one package, add a Turborepo filter. For example, run
+`pnpm turbo run lint --filter=@fullstack/api`. The filter keeps the Turborepo cache and the
+strict env mode.
 
 ## Services
 
@@ -78,8 +77,9 @@ forwards `/api/` to the `api` service.
 
 1. Rename `apps/api/src/todos/` and its classes. Change the table in `src/db/schema.ts`.
 2. Run `pnpm --filter @fullstack/api db:generate`. Keep the new SQL file in `apps/api/drizzle/`.
-3. Change the job name and the payload in `src/queue/queue.constants.ts`. Change the processor in
-   `src/worker/`.
+3. Change the imports of `TodosQueueModule`, `TODOS_QUEUE`, and `TodoProcessor` in
+   `health/health.module.ts`, `health/health.indicators.ts`, and `worker/worker.module.ts`.
+   `/ready` pings Redis through this queue.
 4. Add each new route verb to the CORS methods in `configure-app.ts`.
 5. Run `pnpm openapi`. It writes `apps/api/openapi.json` and `apps/app/src/api/schema.d.ts`.
 6. Rename `api/todos.ts`, `composables/useTodos.ts`, and `components/TodoList.vue` in
@@ -117,6 +117,18 @@ forwards `/api/` to the `api` service.
 
 The app runs on `http://localhost` (bound to `127.0.0.1`). PostgreSQL and Redis publish on `127.0.0.1` only, for the e2e
 tests.
+
+The local `app` service runs the app image. Compose mounts `nginx/local-api.conf` at
+`/etc/nginx/snippets/api.conf`. The service serves the page and forwards `/api/` and `/health` to
+the `api` service.
+
+Rebuild the `app` image once if you built it before `nginx/local-api.conf` existed. An old image
+has no `include` line. It answers `/api/v1/todos` with the page HTML, and the page shows
+"Cannot reach the API".
+
+```bash
+docker compose -f docker-compose.local.yml up -d --build app
+```
 
 Run `down -v` only to reset. It deletes `postgres_data` and `redis_data`.
 
@@ -170,14 +182,3 @@ For maintenance, run `pnpm outdated` and `pnpm audit` on a schedule.
   `minimumReleaseAge` is the only guard. `@nestjs/drizzle` is at version 0.0.2.
 - **Connection pools.** The api and the worker each open a `pg` pool of up to 10 connections. A
   small managed plan allows about 20. A third process needs a bigger plan or a pooler.
-
-## Moving from `v1-saas`
-
-1. Drop the old schema. The first Drizzle migration needs an empty schema.
-
-   ```sql
-   DROP SCHEMA public CASCADE; CREATE SCHEMA public;
-   ```
-
-2. Create the `.env` files again from the new example files. Many variable names changed.
-3. Remove `/api` from `VITE_API_BASE_URL` in an existing `apps/app/.env`.

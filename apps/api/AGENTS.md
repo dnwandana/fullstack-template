@@ -18,8 +18,18 @@ neutral.
 - `tsconfig.build.json` keeps `rootDir: ./src`. Without it, a root file such as
   `drizzle.config.ts` moves the output to `dist/src/`.
 - Two entry points: `src/main.ts` (HTTP) and `src/worker.ts` (queue worker). They share
-  `config/`, `db/`, `queue/`, and `health/`.
-- `WorkerModule` must not import HTTP-only modules (`TodosModule`, the throttler).
+  `config/`, `db/`, `queue/`, `health/`, and `TodosQueueModule`.
+- `queue/` holds only the Redis connection profiles (`QueueModule.forProducer()`,
+  `QueueModule.forWorker()`) and the default job options (`DEFAULT_JOB_OPTIONS`). The feature
+  owns its queue: `todos/todos.queue.ts` holds `TODOS_QUEUE`, `TODO_CREATED_JOB`,
+  `TodoCreatedPayload`, `jobIdFor`, and `TodosQueueModule`.
+- `TodosQueueModule` stays one `const`. Nest 12 keys a dynamic module by reference, so all
+  importers share one `Queue` and one producer connection. A factory function or a second
+  `registerQueue` call gives one `Queue` and one Redis connection per importer.
+- `HealthModule` imports `TodosQueueModule`, because `RedisHealthIndicator` pings Redis through
+  the todos queue connection. This is the one import from a feature into a shared folder.
+- `WorkerModule` imports `TodosQueueModule` and `TodoProcessor`. It must not import HTTP-only
+  modules (`TodosModule`, the throttler).
 - One `nest build --watch` serves both entry points in `dev`. Two watchers delete each other's
   `dist/`.
 
@@ -36,9 +46,14 @@ neutral.
 - Controller → service → repository. Controllers do HTTP only.
 - Zod schemas cover every body, param, and response. They are the source of the OpenAPI
   document. Bodies use `z.strictObject`.
-- The error body is always `{ statusCode, error, message, requestId }`. One filter
-  (`HttpExceptionFilter`) builds it. The filter never logs the message of a database or
-  body-parser error, because the message can hold user text.
+- The error body is always `{ statusCode, error, message, requestId }`. The filter
+  (`HttpExceptionFilter`) builds every error body. It logs a 5xx by its codes
+  (`errorCodes()` in `common/error-codes.ts`), never by its message, because the message can
+  hold user text.
+- `hideBodyParserDetails` in `configure-app.ts` owns the body-parser errors. It turns them into
+  HttpExceptions with fixed messages ("Malformed JSON body", "Payload too large"). It writes
+  one `warn` line with `errorType`, `method`, and `path`. The line holds no body, no error
+  message, and no query string.
 - pino-http owns the request id (`genReqId`). It runs before the body parser, so a 413 and a
   malformed-JSON 400 also carry `X-Request-Id`.
 - `main.ts` and `createTestApp` create the app with `bodyParser: false`. `configureApp` mounts
@@ -47,6 +62,12 @@ neutral.
   `isEntryModule(import.meta.url)` is true. It resolves symlinks, so a symlinked path also
   starts the file. An import never runs the script part.
 - The throttler is in memory, per process, per IP, and per route.
+
+## Health
+
+- `HealthController` keeps `HealthCheckService` from `@nestjs/terminus`. Do not call the
+  indicators directly. The service logs "Health Check has failed!", the only log line for a
+  failed `/ready`. It also answers 503 after `beforeApplicationShutdown`.
 
 ## Data
 
@@ -65,6 +86,12 @@ neutral.
 - Each processor is idempotent and treats a missing row as done.
 - The producer connection fails fast (`enableOfflineQueue: false`, `maxRetriesPerRequest: 1`).
   The worker connection blocks.
+- `TodosService.enqueueCreated` races `queue.add()` against 2 s (`ENQUEUE_TIMEOUT_MS`). Keep the
+  race. `commandTimeout` does not bound a connection that was never ready: ioredis starts its
+  timer only in `sendCommand`, and `queue.add()` waits for the `ready` event first.
+- The processor logs an error by its codes only (`errorName` and `errorCodes()`), never by its
+  message. A Drizzle error message holds the query parameters. BullMQ keeps the message as
+  `failedReason` in Redis, so do not put user data in an error message.
 
 ## Testing
 
