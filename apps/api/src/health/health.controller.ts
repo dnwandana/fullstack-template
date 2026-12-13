@@ -1,0 +1,81 @@
+import { Controller, Get, Req, Res, VERSION_NEUTRAL } from '@nestjs/common';
+import { HealthCheckService } from '@nestjs/terminus';
+import { SkipThrottle } from '@nestjs/throttler';
+import type { Request, Response } from 'express';
+import { z } from 'zod';
+import {
+  DbHealthIndicator,
+  RedisHealthIndicator,
+} from './health.indicators.js';
+
+export type ReadyBody = {
+  status: 'ok' | 'error';
+  details: { db: { status: 'up' | 'down' }; redis: { status: 'up' | 'down' } };
+  requestId: string;
+};
+
+const probeStatus = z.enum(['up', 'down']);
+
+export const readyBodySchema: z.ZodType<ReadyBody> = z.object({
+  status: z.enum(['ok', 'error']),
+  details: z.object({
+    db: z.object({ status: probeStatus }),
+    redis: z.object({ status: probeStatus }),
+  }),
+  requestId: z.string(),
+});
+
+// A failed or timed-out check can reject or resolve as "down". Both become "down",
+// and the error text stays out of the body, so no host name or credential reaches a client.
+async function probe(
+  key: 'db' | 'redis',
+  check: () => Promise<{
+    details: Record<string, { status: string } | undefined>;
+  }>,
+): Promise<'up' | 'down'> {
+  try {
+    const result = await check();
+    return result.details[key]?.status === 'up' ? 'up' : 'down';
+  } catch {
+    return 'down';
+  }
+}
+
+// Compose healthchecks and nginx call /health and /ready with no version and no rate limit.
+@Controller({ version: VERSION_NEUTRAL })
+@SkipThrottle()
+export class HealthController {
+  constructor(
+    private readonly health_: HealthCheckService,
+    private readonly db: DbHealthIndicator,
+    private readonly redis: RedisHealthIndicator,
+  ) {}
+
+  // Liveness touches no dependency, because a restart does not repair a database.
+  @Get('health')
+  health(): { status: 'ok' } {
+    return { status: 'ok' };
+  }
+
+  // The controller writes the body itself, and not through the exception filter,
+  // so that the 503 keeps the ReadyBody shape and holds no error text.
+  @Get('ready')
+  async ready(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ReadyBody> {
+    const [db, redis] = await Promise.all([
+      probe('db', () => this.health_.check([() => this.db.isHealthy('db')])),
+      probe('redis', () =>
+        this.health_.check([() => this.redis.isHealthy('redis')]),
+      ),
+    ]);
+    const ok = db === 'up' && redis === 'up';
+    res.status(ok ? 200 : 503);
+    return {
+      status: ok ? 'ok' : 'error',
+      details: { db: { status: db }, redis: { status: redis } },
+      requestId: req.id as string,
+    };
+  }
+}
