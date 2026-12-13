@@ -18,6 +18,5 @@
   },
   "[vue]": {
     "editor.defaultFormatter": "Vue.volar"
-  },
-  "prisma.pinToPrisma6": true
+  }
 }

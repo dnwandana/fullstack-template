@@ -1,51 +1,30 @@
 packages:
   - "apps/*"
-  - "packages/*"
-# Turns the `engines.node` field in every workspace package.json into a hard gate: pnpm exits
-# non-zero on an older Node instead of warning and installing anyway. Node 24.21 is a real floor:
-# the ESM-only NestJS 12 packages load through `require(esm)`, so a warning that scrolls past leaves
-# an import error at API boot as the first real symptom.
-# pnpm reads this here, not from `.npmrc`; the npm-era `engine-strict` key is silently ignored.
+
+# Makes `engines.node` in every package.json a hard gate: pnpm stops on an older Node.
 engineStrict: true
+
+# Supply-chain guards. Do not lower them to install a package.
+# An exception names an exact version, a reason, and a date. Remove it when it is not
+# necessary any more.
+#   minimumReleaseAgeExclude: only for an urgent, reviewed security release.
+#   trustPolicyExclude: only for a package that no-downgrade blocks. Waiting does not clear
+#   a trust downgrade, so this is the only way out.
+
+# pnpm installs a version only when it is at least 3 days (4320 minutes) old.
+minimumReleaseAge: 4320
+# pnpm refuses a version with weaker publish evidence (provenance) than an earlier version.
+trustPolicy: no-downgrade
+# pnpm refuses a transitive dependency from a repository URL or a tarball URL (the default).
+blockExoticSubdeps: true
+
+# Every package in the tree that has an install script: true runs it, false skips it.
+# strictDepBuilds (default true) stops the install on a package that is not in this list.
 allowBuilds:
-  # Transitive dep of Jest 30 (jest-haste-map), used only by watch mode. The prebuilt binary
-  # comes from an optional dependency, and the install script only compiles from source when
-  # no prebuilt binary matches, so it stays denied.
-  '@parcel/watcher': false
-  '@prisma/client': true
-  '@prisma/engines': true
-  # Transitive dep of @nestjs/swagger. Its postinstall is anonymous usage telemetry —
-  # nothing needs it to build or run, so it stays denied.
-  '@scarf/scarf': false
-  argon2: true
-  core-js: true
+  # Through drizzle-kit. The script gets the esbuild binary for this platform.
   esbuild: true
-  # Optional native accelerator pulled in by bullmq -> msgpackr. msgpackr falls back
-  # to its pure-JS packer when the binding is absent, so denying the node-gyp build
-  # costs a little serialization speed on a low-volume notification queue and keeps a
-  # compiler out of the production image. Flip to true if the queue ever gets hot.
+  # Through bullmq -> msgpackr. Optional native speed-up; msgpackr falls back to plain JS,
+  # and no compiler goes into the production image.
   msgpackr-extract: false
-  prisma: true
-  unrs-resolver: true
-  # Transitive dependency of @floating-ui/vue, which reka-ui uses. Its postinstall only
-  # switches the build for Vue 2.
-  # The default build already targets Vue 3, so the script stays denied.
-  vue-demi: false
-minimumReleaseAgeExclude:
-  - pnpm@11.11.0
-  - '@nestjs/cli@12.0.5'
-  - '@nestjs/common@12.1.0'
-  - '@nestjs/config@12.0.1'
-  - '@nestjs/core@12.1.0'
-  - '@nestjs/platform-express@12.1.0'
-  - '@nestjs/schematics@12.0.5'
-  - '@nestjs/swagger@12.0.2'
-  - '@nestjs/testing@12.1.0'
-  - dotenv@18.0.3
-# @nest-lab/throttler-storage-redis 1.2.0 caps its @nestjs peers at ^11 and has no v12 release.
-# It needs only the @nestjs/common barrel at runtime, which v12 keeps, and the e2e suite exercises
-# it on every run. Remove these entries when upstream widens the range.
-peerDependencyRules:
-  allowedVersions:
-    '@nest-lab/throttler-storage-redis>@nestjs/common': '12'
-    '@nest-lab/throttler-storage-redis>@nestjs/core': '12'
+  # Through @nestjs/swagger -> swagger-ui-dist. The script only sends usage telemetry.
+  '@scarf/scarf': false

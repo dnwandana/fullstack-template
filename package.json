@@ -2,9 +2,9 @@
   "name": "fullstack-template",
   "version": "1.0.0",
   "private": true,
-  "packageManager": "pnpm@11.15.1",
+  "packageManager": "pnpm@12.29.0",
   "engines": {
-    "node": ">=24.21.0"
+    "node": ">=26.15.0"
   },
   "scripts": {
     "dev": "turbo run dev",
@@ -22,9 +22,12 @@
     "test": "turbo run test",
     "test:api": "turbo run test --filter=@fullstack/api",
     "test:app": "turbo run test --filter=@fullstack/app",
+    "test:e2e": "pnpm --filter @fullstack/api test:e2e",
     "format": "turbo run format",
     "format:api": "turbo run format --filter=@fullstack/api",
-    "format:app": "turbo run format --filter=@fullstack/app"
+    "format:app": "turbo run format --filter=@fullstack/app",
+    "openapi": "pnpm --filter @fullstack/api openapi && pnpm --filter @fullstack/app api:types",
+    "openapi:check": "node scripts/openapi-check.mjs"
   },
   "devDependencies": {
     "turbo": "^2.10.5"

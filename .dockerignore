@@ -5,18 +5,17 @@ node_modules
 # build outputs
 apps/app/dist
 apps/api/dist
-packages/contracts/dist
+**/*.tsbuildinfo
 
 # test artifacts
 coverage
 **/.turbo
 
-# env / secrets
-.env
-.env.local
-apps/api/.env
-apps/api/.env.test
-apps/app/.env
+# env / secrets: patterns, so a new env file in any folder stays out of the build context
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.test.example
 
 # git
 .git
@@ -32,7 +31,6 @@ docs
 
 # local tooling caches
 .pnpm-store/
-.corepack/
 
 # playwright
 .playwright-cli/
