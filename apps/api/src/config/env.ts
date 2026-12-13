@@ -2,18 +2,6 @@ import { ConfigModule } from '@nestjs/config';
 import type { DynamicModule } from '@nestjs/common';
 import { z } from 'zod';
 
-export type Env = {
-  NODE_ENV: 'development' | 'production' | 'test';
-  PORT: number;
-  WORKER_PORT: number;
-  DATABASE_URL: string;
-  REDIS_URL: string;
-  LOG_LEVEL: 'fatal' | 'error' | 'warn' | 'info' | 'debug';
-  CORS_ALLOWED_ORIGINS: string[];
-  RATE_LIMIT_MAX: number;
-  SWAGGER_ENABLED: boolean;
-};
-
 const port = z.coerce.number().int().min(1).max(65535);
 
 // The browser sends the Origin header with no path, so an entry with a path never matches.
@@ -24,7 +12,7 @@ const origin = z
       'Must be an origin with no path, for example https://app.example.com',
   });
 
-export const envSchema: z.ZodType<Env> = z.object({
+export const envSchema = z.object({
   NODE_ENV: z
     .enum(['development', 'production', 'test'])
     .default('development'),
@@ -51,6 +39,8 @@ export const envSchema: z.ZodType<Env> = z.object({
     .default('false')
     .transform((value) => value === 'true'),
 });
+
+export type Env = z.infer<typeof envSchema>;
 
 export function validateEnv(config: Record<string, unknown>): Env {
   const result = envSchema.safeParse(config);

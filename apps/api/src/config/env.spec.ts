@@ -1,6 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { configModule, envSchema, validateEnv, type Env } from './env.js';
 
 const required = {
@@ -157,5 +157,21 @@ describe('configModule', () => {
     ]);
     expect(config.get('SWAGGER_ENABLED', { infer: true })).toBe(false);
     await moduleRef.close();
+  });
+});
+
+describe('Env', () => {
+  it('is the output type of envSchema', () => {
+    expectTypeOf<Env>().toEqualTypeOf<{
+      NODE_ENV: 'development' | 'production' | 'test';
+      PORT: number;
+      WORKER_PORT: number;
+      DATABASE_URL: string;
+      REDIS_URL: string;
+      LOG_LEVEL: 'fatal' | 'error' | 'warn' | 'info' | 'debug';
+      CORS_ALLOWED_ORIGINS: string[];
+      RATE_LIMIT_MAX: number;
+      SWAGGER_ENABLED: boolean;
+    }>();
   });
 });

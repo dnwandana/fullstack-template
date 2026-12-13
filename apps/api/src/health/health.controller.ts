@@ -8,15 +8,9 @@ import {
   RedisHealthIndicator,
 } from './health.indicators.js';
 
-export type ReadyBody = {
-  status: 'ok' | 'error';
-  details: { db: { status: 'up' | 'down' }; redis: { status: 'up' | 'down' } };
-  requestId: string;
-};
-
 const probeStatus = z.enum(['up', 'down']);
 
-export const readyBodySchema: z.ZodType<ReadyBody> = z.object({
+export const readyBodySchema = z.object({
   status: z.enum(['ok', 'error']),
   details: z.object({
     db: z.object({ status: probeStatus }),
@@ -24,6 +18,8 @@ export const readyBodySchema: z.ZodType<ReadyBody> = z.object({
   }),
   requestId: z.string(),
 });
+
+export type ReadyBody = z.infer<typeof readyBodySchema>;
 
 // A failed or timed-out check can reject or resolve as "down". Both become "down",
 // and the error text stays out of the body, so no host name or credential reaches a client.
@@ -41,10 +37,13 @@ async function probe(
   }
 }
 
-// Compose healthchecks and nginx call /health and /ready with no version and no rate limit.
+// The image healthcheck, the compose `worker` healthcheck, and nginx call /health.
+// /health and /ready have no version and no rate limit, so a probe never gets a 429.
 @Controller({ version: VERSION_NEUTRAL })
 @SkipThrottle()
 export class HealthController {
+  // Keep HealthCheckService. It writes the only log line for a failed /ready, and it
+  // answers 503 after beforeApplicationShutdown, for an orchestrator or a grace timeout.
   constructor(
     private readonly health_: HealthCheckService,
     private readonly db: DbHealthIndicator,
