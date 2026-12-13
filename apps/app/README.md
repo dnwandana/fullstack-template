@@ -1,180 +1,67 @@
-# Vue Template
+# @fullstack/app
 
-A fully-featured Vue 3 starter template with authentication, CRUD operations, and a scalable architecture pattern. Built with modern best practices and ready for production.
+This app has one page: a to-do list. It uses Vue 3.5, Vite, Tailwind v4, and four shadcn-vue
+components. It has no router, no store, and no form library.
 
-## Monorepo Usage
+## Setup
 
-This package now lives at `apps/app` inside the monorepo.
+1. Copy `.env.example` to `.env`. The file holds `VITE_API_BASE_URL=http://localhost:3000`.
+2. Start the API. Its `CORS_ALLOWED_ORIGINS` must hold `http://localhost:8080`.
+3. Run `pnpm dev` from the repository root.
+4. Open `http://localhost:8080`.
 
-From the repository root, run:
+`api/client.ts` throws at load when `VITE_API_BASE_URL` is empty.
 
-```bash
-corepack pnpm dev:app
-corepack pnpm build:app
-corepack pnpm typecheck:app
-corepack pnpm lint:app
-```
+## Scripts
 
-You can still run package-local commands from `apps/app` with `corepack pnpm`.
+Run each script from the repository root with `pnpm --filter @fullstack/app <script>`.
+The root `package.json` has short forms, for example `pnpm dev:app`.
 
-Its backend is the NestJS API in [`apps/api`](../api/README.md), shipped in this same repo. An
-earlier standalone backend, [express-template](https://github.com/dnwandana/express-template),
-implements the same auth and todo contract and works as an alternative — see
-[Backend](#backend).
+| Script      | Command                                                             | What it does                                         |
+| ----------- | ------------------------------------------------------------------- | ---------------------------------------------------- |
+| `dev`       | `vite`                                                              | Starts the dev server on port 8080.                  |
+| `build`     | `vue-tsc -b && vite build`                                          | Type-checks, then builds the bundle into `dist/`.    |
+| `preview`   | `vite preview`                                                      | Serves the built bundle.                             |
+| `typecheck` | `vue-tsc -b --force`                                                | Type-checks the app and the tests.                   |
+| `test`      | `vitest run`                                                        | Runs the unit tests once.                            |
+| `lint`      | `run-s lint:*`                                                      | Runs oxlint, then ESLint. Both use `--fix`.          |
+| `format`    | `prettier --write --experimental-cli src/`                          | Formats `src/` only.                                 |
+| `api:types` | `openapi-typescript ../api/openapi.json -o src/api/schema.d.ts`     | Generates the API types from `apps/api/openapi.json`. |
 
-## Features
+The `lint` script rewrites files. The `format` script skips the vendored files in
+`src/components/ui/`.
 
-- **Authentication System**
-  - User signup and login with httpOnly cookie-based JWT tokens
-  - Automatic token refresh on expiration (server rotates cookies)
-  - Protected routes with navigation guards
-  - Persistent sessions via localStorage (user data only — tokens in httpOnly cookies)
+## Data flow
 
-- **Todo Management**
-  - Create, read, update, and delete todos
-  - Bulk delete operations
-  - Paginated list view with customizable page sizes
-  - Sortable by title or update date
-  - Status tracking (completed/pending)
+`TodoList.vue` → `useTodos()` → `api/todos.ts` → `api/client.ts`
 
-- **Developer Experience**
-  - Fast HMR with Vite
-  - TypeScript under `strict`, with API response types shared from `@fullstack/contracts`
-  - Dual-linting setup (oxlint + eslint)
-  - Code formatting with Prettier
-  - Vue DevTools integration (development only)
-  - Clean, layered architecture
+- `client.ts` is an `openapi-fetch` client. Every request stops after 10 s.
+- `todos.ts` maps every failure to one `ApiError`. The error has a message and an optional
+  `requestId`.
+- The message is the `message` of a JSON error body. The code joins a string array with "; ".
+- The message is `"Cannot reach the API (HTTP <status>)"` when the body is not the error shape.
+  An nginx 502 page is an example.
+- The message is `"Cannot reach the API"` for a network error or a timeout.
+- The page shows the error inline with `role="alert"` and the `requestId`.
+- The "Add" button is disabled while a create runs.
+- A row is disabled while its update or delete runs.
+- Writes update the local list from the response.
 
-## Tech Stack
+## API types
 
-| Technology     | Purpose                                             |
-| -------------- | --------------------------------------------------- |
-| Vue 3          | Progressive framework (Composition API, TypeScript) |
-| TypeScript     | `strict` throughout `src/`, checked by `vue-tsc`    |
-| Vite           | Next-generation frontend tooling                    |
-| Pinia          | State management                                    |
-| VeeValidate    | Forms, with Zod schemas                             |
-| shadcn-vue     | UI components on reka-ui and Tailwind CSS v4        |
-| Fetch API      | Native HTTP client with cookie-based auth           |
-| Vue Router     | Client-side routing with guards                     |
+`src/api/schema.d.ts` is generated from `apps/api/openapi.json`. Never edit it.
 
-## Backend
+1. After an API change, run `pnpm openapi` from the repository root. It builds the API document,
+   then the UI types.
+2. When only `openapi.json` changed, run `pnpm --filter @fullstack/app api:types`.
+3. Run `pnpm openapi:check` to compare both files with fresh output.
 
-This SPA is built against the NestJS API in [`apps/api`](../api/README.md) — same repo, same
-release. It expects that API's contract: snake_case JSON, the `{ message, data, pagination? }`
-envelope, and `access_token` / `refresh_token` httpOnly cookies.
+## Docker image
 
-The template also works against [express-template](https://github.com/dnwandana/express-template),
-an earlier standalone backend implementing the same auth and todo contract.
+`Dockerfile` builds the image. It takes `VITE_API_BASE_URL` as a build argument. Vite bakes the
+value into the bundle, so a new value needs a rebuild.
 
-## Prerequisites
+`nginx.conf` serves the SPA. It falls back to `index.html`. It sets long cache headers for
+assets. It sets the `Content-Security-Policy` and `Referrer-Policy` headers.
 
-- **Node.js**: `>=24.21.0` — declared as `engines.node` in this package's `package.json` and in
-  every other workspace package, pinned by the repo-root `.nvmrc`. `engineStrict: true` in
-  `pnpm-workspace.yaml` makes it a hard gate: an older Node fails `corepack pnpm install` outright
-  rather than warning and installing anyway.
-- A running backend API (see [Backend](#backend) above)
-
-## Quick Start
-
-1. **Install dependencies**
-
-   ```bash
-   corepack pnpm install
-   ```
-
-2. **Configure environment variables**
-
-   ```bash
-   cp .env.example .env
-   ```
-
-   Then edit `.env` and set your API base URL:
-
-   ```
-   VITE_API_BASE_URL=http://localhost:3000/api
-   ```
-
-   This step is not optional. `src/utils/http.ts` reads `VITE_API_BASE_URL` once at module load
-   and applies **no fallback**, so skipping the copy leaves the base URL `undefined` and every
-   request goes to a URL like `"undefined/orgs"`.
-
-3. **Start the development server**
-   ```bash
-   corepack pnpm dev
-   ```
-   The app will be available at `http://localhost:8080`
-
-## Development Commands
-
-```bash
-# Start dev server (port 8080)
-corepack pnpm dev
-
-# Build for production (vue-tsc type-check, then vite build)
-corepack pnpm build
-
-# Preview production build
-corepack pnpm preview
-
-# Run tests (Vitest, single run)
-corepack pnpm test
-
-# Run tests in watch mode
-corepack pnpm test:watch
-
-# Type-check the app with vue-tsc (all three tsconfig project references)
-corepack pnpm typecheck
-
-# Run linters (oxlint + eslint with auto-fix)
-corepack pnpm lint
-
-# Format code with Prettier
-corepack pnpm format
-```
-
-## Project structure
-
-The layer architecture — view → composable → store → api service → HTTP client — is documented in
-[`AGENTS.md`](AGENTS.md#layers). What lives in each directory is best read straight off
-`ls src/<layer>/`; `AGENTS.md` records only the contracts the filenames do not reveal.
-
-## Code style
-
-Prettier plus Oxlint and ESLint, all configured in this directory — the config files are
-authoritative. Note that `corepack pnpm lint` here is `run-s lint:*`, which **auto-fixes** with both
-linters, and `format` is scoped to `src/`, so `*.md` in this package has no Prettier owner. The
-naming conventions that are not mechanically enforced are in
-[`AGENTS.md`](AGENTS.md#naming).
-
-## TypeScript
-
-`src/` is TypeScript under `strict`, split across four tsconfigs (a solution file plus app, node and
-vitest projects) and checked with `vue-tsc -b`. Every SFC is `<script setup lang="ts">`, and the
-lint config rejects one that is not. API response types come from the workspace package
-[`@fullstack/contracts`](../../packages/contracts), consumed as `Wire<Entity>` because `Date` fields
-arrive over the wire as strings. The traps worth knowing before you add a file — which config owns
-which glob, why `node` types are kept out of the app project, and the rule on type
-suppressions — are in [`AGENTS.md`](AGENTS.md#typescript).
-
-## Browser DevTools Setup
-
-For the best development experience, install the Vue.js devtools browser extension:
-
-### Chromium-based browsers (Chrome, Edge, Brave)
-
-- [Vue.js devtools](https://chromewebstore.google.com/detail/vuejs-devtools/nhdogjmejiglipccpnnnanhbledajbpd)
-- [Enable Custom Object Formatter](http://bit.ly/object-formatters)
-
-### Firefox
-
-- [Vue.js devtools](https://addons.mozilla.org/en-US/firefox/addon/vue-js-devtools/)
-- [Enable Custom Object Formatter](https://fxdx.dev/firefox-devtools-custom-object-formatters/)
-
-## Using This Template
-
-See [TEMPLATE_GUIDE.md](TEMPLATE_GUIDE.md) for detailed instructions on:
-
-- Customizing this template for your project
-- Adding new features following the architecture pattern
-- Removing the todo features for a clean slate
+The production edge replaces the CSP with a CSP that names the API origin in `connect-src`.

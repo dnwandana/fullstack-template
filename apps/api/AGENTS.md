@@ -1,112 +1,75 @@
 # AGENTS.md
 
-Facts and invariants for `apps/api`. Commands, endpoints and environment variables are in
+Facts and invariants for `apps/api`. Commands, routes, and environment variables are in
 [`README.md`](README.md).
 
 ## Scope
 
-Multi-tenant NestJS 12 REST API: Organization → Project → Resource. PostgreSQL via Prisma 7, JWT
-auth in httpOnly cookies, RBAC. CommonJS build via `nest build`. Every route is under `/api/v1`.
-Health routes are outside the prefix and `VERSION_NEUTRAL`.
+The NestJS 12 API and the BullMQ worker in one package. ESM build through `nest build`. Express
+adapter. PostgreSQL through Drizzle ORM 0.45 and `@nestjs/drizzle`. Redis through BullMQ. The
+API has no global prefix. URI versioning gives `/v1`. `/health` and `/ready` are version
+neutral.
 
 ## Layout and imports
 
-- `src/core/` (infrastructure) imports `shared/` only. `src/shared/` (stateless helpers) imports
-  nothing. `src/tenancy/` (guard chain, `MembershipService`) imports `core/`, `shared/`.
-  `src/modules/` (one feature per directory) imports `core/`, `shared/`, `tenancy/`. **A module
-  must not import a sibling module's internals.** Run `ls src/modules/` for the feature list.
-- **Path aliases** (`@core`, `@shared`, `@modules`, `@tenancy`, `@app`, `@test`, `@generated`)
-  must agree in `tsconfig.json` and in the `moduleNameMapper` of both `test/jest-unit.json` and
-  `test/jest-e2e.json`. There is no `baseUrl`.
-- **`build` must stay `nest build`.** Plain `tsc` emits the alias strings verbatim, and `dist/`
-  fails at startup with `MODULE_NOT_FOUND`.
-- **Jest `globalSetup` files use relative imports** (`test/setup-e2e.ts`, `src/seed.ts`,
-  `test/create-test-prisma.ts`). Aliases do not resolve there.
-- **No barrel `index.ts` files** in `src/`. Import the file that declares the symbol.
-- Import Prisma types from `@generated/prisma/client`, never from `@prisma/client`. Every import
-  of `@fullstack/contracts` is `import type`.
+- ESM: relative imports end in `.js`. Never `import type` an injected class. Nest needs the
+  class at run time to resolve the provider.
+- There are no path aliases.
+- `tsconfig.build.json` keeps `rootDir: ./src`. Without it, a root file such as
+  `drizzle.config.ts` moves the output to `dist/src/`.
+- Two entry points: `src/main.ts` (HTTP) and `src/worker.ts` (queue worker). They share
+  `config/`, `db/`, `queue/`, and `health/`.
+- `WorkerModule` must not import HTTP-only modules (`TodosModule`, the throttler).
+- One `nest build --watch` serves both entry points in `dev`. Two watchers delete each other's
+  `dist/`.
 
 ## Request pipeline
 
-- Global providers in `app.module.ts`: `SchemaValidationPipe` (refuses a `@Body()` or `@Query()`
-  without a `schema`), `TransformInterceptor` (success envelope `{ message, data, pagination? }`),
-  `AllExceptionsFilter` (error envelope `{ message, data: null, request_id }`, maps Prisma `P2025`
-  to 404), `ThrottlerGuard`, then `JwtAuthGuard`.
-- **Guard order is a contract**: `ThrottlerGuard` → `JwtAuthGuard` → `OrgGuard` → `ProjectGuard` →
-  `PermissionsGuard`. Apply it only with `@OrgScoped(permission?)` or
-  `@ProjectScoped(permission?)` from `src/tenancy/scoped.decorators.ts`, plus `@RequirePermission`
-  per handler. Never hand-roll `@UseGuards`.
-- `req.user` is set by `JwtAuthGuard` (access cookie) **or** `RefreshTokenGuard` (refresh cookie,
-  on `/auth/refresh` and `/auth/logout`). `OrgGuard` sets `req.org` and `req.permissions`.
-  `ProjectGuard` merges the project permissions into `req.permissions`.
-- CORS allows only `GET, POST, PUT, DELETE`. A `PATCH` route fails at preflight.
-- **Request DTOs are Zod**: `xSchema` plus `type XDto = z.infer<typeof xSchema>`, passed as
-  `@Body({ schema: xSchema })`. Use `z.strictObject`. Give a body schema `.meta({ id })`. Give a
-  derived schema its own id. Never give a query schema an id, or Swagger drops the parameters.
-- A response class `implements` a contract from `@fullstack/contracts` and must be listed in
-  `extraModels` in `configureApp`, or Swagger omits it. There is no checked-in `openapi.json`.
-- Services convert camelCase Prisma rows to the snake_case wire contract with `toSnakeKeys`. It is
-  shallow: `select` the fields first.
-- Pagination meta keys are fixed: `current_page`, `total_pages`, `total_items`, `items_per_page`,
-  `has_next_page`, `has_previous_page`, `next_page`, `previous_page`. The SPA reads them verbatim.
-  `PaginationQueryDto` defaults `limit` to 10, `ListQueryDto` to 50. Both cap at 100.
+- The global pipe, filter, and guard are `APP_*` providers in `AppModule`, so the e2e app gets
+  the same pipeline. `configureApp` in `configure-app.ts` holds the rest: pino-http, the body
+  parser, helmet, CORS, `trust proxy`, versioning, and shutdown hooks.
+- `openapi.ts` reuses `applyVersioning` and `buildOpenApiConfig` from `configure-app.ts`.
+- **(sync)** The CORS methods in `configureApp` name every route verb (`GET`, `POST`, `PATCH`,
+  `DELETE`). A new verb fails at preflight until you add it there.
+- The API trusts exactly one proxy hop (`trust proxy` 1). A CDN in front of the edge changes
+  this value.
+- Controller → service → repository. Controllers do HTTP only.
+- Zod schemas cover every body, param, and response. They are the source of the OpenAPI
+  document. Bodies use `z.strictObject`.
+- The error body is always `{ statusCode, error, message, requestId }`. One filter
+  (`HttpExceptionFilter`) builds it. The filter never logs the message of a database or
+  body-parser error, because the message can hold user text.
+- pino-http owns the request id (`genReqId`). It runs before the body parser, so a 413 and a
+  malformed-JSON 400 also carry `X-Request-Id`.
+- `main.ts` and `createTestApp` create the app with `bodyParser: false`. `configureApp` mounts
+  the JSON parser only, so the API never reads a form body.
+- `migrate.ts`, `worker.ts`, and `openapi.ts` run their script part only when
+  `isEntryModule(import.meta.url)` is true. It resolves symlinks, so a symlinked path also
+  starts the file. An import never runs the script part.
+- The throttler is in memory, per process, per IP, and per route.
 
-## Deliberate decisions (do not "fix")
+## Data
 
-- **`OrgGuard` returns 404 for an unknown org and 403 for a non-member.** The disclosure is
-  intended (L-13).
-- **Signup reveals whether an email is taken** (L-14). Revisit only when a mailer ships.
-- **Cookies are `SameSite=Strict`** (L-24). The SPA and the API must share a registrable domain.
-- **No direct add-member endpoint** (I-9). Membership comes only from an accepted invitation.
-- **Cross-project visibility keys off the `project:read_all` permission**, never a role name.
-- **Audit writes are best-effort.** `AuditService.record` swallows failures. Do not wrap it, and do
-  not await it inside the mutation transaction. Rows are append-only.
-- `authThrottleLimit()` in `src/core/config/auth-throttle.ts` is the one config value read from
-  `process.env`, because decorator arguments run before DI. Everything else reads `ConfigService`.
-  Env defaults are not written back to `process.env`.
-- `ALL_PERMISSIONS` (`src/modules/orgs/system-roles.ts`) and `PERMISSION_NAMES` (`src/seed.ts`)
-  must hold the same set. A unit spec enforces it.
-- `OrgMember.role` and `ProjectMember.role` use `onDelete: Restrict`.
-- `prisma`, `dotenv` and `express` are production dependencies on purpose.
+- Drizzle columns carry explicit SQL names. There is no `casing` option.
+- `db:generate` writes SQL to `drizzle/`. The SQL files are tracked. `"files": ["dist",
+"drizzle"]` in `package.json` puts them into the image.
+- Migrations never run automatically. `dist/migrate.js` applies them.
+- The `pg` pool has bounds: `max: 10`, `connectionTimeoutMillis: 5000`,
+  `statement_timeout: 10000`. The migration pool sets `statement_timeout: 0`, because an index
+  build or a backfill can run longer than 10 s.
 
-## Auth and tokens
+## Queue and worker
 
-- Cookie paths derive from `ACCESS_COOKIE_PATH` and `REFRESH_COOKIE_PATH` in
-  `src/core/config/api-version.ts`. `nginx/templates/api.conf.template` repeats them by hand.
-  Change both together.
-- Refresh is an atomic rotation with reuse detection. A revoked token presented again revokes every
-  token for that user.
-- Reset and invitation tokens are 64 hex chars. Only the SHA-256 hash is stored. No mail provider
-  ships. `NotificationProcessor` (BullMQ) is the seam.
-- Signin runs one Argon2 verify on every attempt before it branches. Five failures lock the account
-  for 15 minutes.
-- Duration env vars match `/^\d+[smhd]$/` only.
-
-## Redis
-
-Required everywhere. `REDIS_URL` has no default. It stores the throttle counters and the BullMQ
-`notifications` queue. Boot is **not** fail-fast: with Redis down the app starts, passes
-`/health/live` and `/health/ready`, and hangs on each Redis write.
+- Jobs carry ids, not rows. A custom `jobId` has no `:` and is not an integer. BullMQ refuses
+  both.
+- Each processor is idempotent and treats a missing row as done.
+- The producer connection fails fast (`enableOfflineQueue: false`, `maxRetriesPerRequest: 1`).
+  The worker connection blocks.
 
 ## Testing
 
-| Tier        | Suffix         | Config                | Needs              |
-| ----------- | -------------- | --------------------- | ------------------ |
-| Unit        | `.spec.ts`     | `test/jest-unit.json` | nothing            |
-| Integration | `.int-spec.ts` | `test/jest-e2e.json`  | PostgreSQL + Redis |
-| End-to-end  | `.e2e-spec.ts` | `test/jest-e2e.json`  | PostgreSQL + Redis |
-
-- Unit specs live in `__tests__/` beside the code. Integration specs live in `test/integration/`,
-  e2e specs in `test/e2e/`.
-- PostgreSQL has no per-test reset. Each spec calls `truncateAll` from `test/setup-e2e.ts`. Redis
-  is flushed before every test (`flushdb` on database 1).
-- Use `.env.test.example` for tests. The `.env.example` secrets fail validation on purpose.
-- A hand-written UUID fixture needs a valid version digit. `00000000-0000-0000-0000-000000000001`
-  is rejected.
-
-## Code style
-
-- `noUncheckedIndexedAccess` is on. Narrow the value. Never use `!` or `as`.
-- Return a plain payload from a handler. Do not build the envelope by hand.
-- `CleanupService` runs daily at 03:00 and needs `ScheduleModule.forRoot()`. The sweeps cut on
-  `expires_at` or `revoked_at`, except `audit_logs`, which cuts on `created_at`.
+- Unit tests are `*.spec.ts` files beside the code. e2e tests are `test/*.e2e-spec.ts`.
+- e2e tests use `.env.test` only (`ignoreEnvFile: true` when `NODE_ENV=test`).
+- e2e tests use Redis database `/1`. A guard test fails when `REDIS_URL` does not end in `/1`.
+- e2e files run one after another, because they share one database and one queue.
+- `openapi.json` is generated and tracked. One e2e test compares `/docs-json` with it.
