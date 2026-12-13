@@ -1,9 +1,1 @@
-node_modules
-dist
-src/generated
-build
-logs
-.env
-package-lock.json
-yarn.lock
-pnpm-lock.yaml
+openapi.json
