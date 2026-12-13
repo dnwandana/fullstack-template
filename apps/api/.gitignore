@@ -33,9 +33,3 @@ Thumbs.db
 
 # Prettier cache
 .prettiercache
-
-# NestJS/Prisma build artifacts
-prisma/*.db
-
-# Prisma client, emitted by `prisma generate` (see the generator block in prisma/schema.prisma)
-src/generated/

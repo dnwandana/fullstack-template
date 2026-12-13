@@ -1,27 +1,10 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "categories": {
-    "correctness": "error",
-    "suspicious": "warn"
+  "rules": {
+    "typescript/no-explicit-any": "off",
+    "typescript/no-floating-promises": "error"
   },
   "env": {
-    "node": true,
-    "es6": true
-  },
-  "globals": {
-    "process": "readonly",
-    "Buffer": "readonly",
-    "__dirname": "readonly",
-    "__filename": "readonly",
-    "global": "readonly"
-  },
-  "ignorePatterns": [
-    "node_modules/**",
-    "dist/**",
-    "build/**",
-    "coverage/**",
-    "src/generated/**",
-    "logs/**",
-    "*.config.js"
-  ]
+    "node": true
+  }
 }
