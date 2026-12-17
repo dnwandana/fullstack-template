@@ -11,7 +11,11 @@ node_modules/
 .playwright-cli/
 .playwright-mcp/
 
+# QA suite output (reports and screenshots of each run)
+qa/reports/
+
 # Coding agents
+.agents/
 .claude/
 .superpowers/
 docs/
@@ -24,3 +28,8 @@ skills-lock.json
 
 # Docker deployment
 certs/
+
+# SQLite databases and their WAL and shared-memory files
+*.db
+*.db-wal
+*.db-shm

@@ -22,6 +22,10 @@ apps/app/src/**/__tests__
 !**/.env.example
 !**/.env.test.example
 
+# local SQLite data: POC data must not go into the build context
+apps/api/data
+**/*.db*
+
 # git
 .git
 .gitignore

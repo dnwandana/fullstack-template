@@ -33,3 +33,6 @@ Thumbs.db
 
 # Prettier cache
 .prettiercache
+
+# Local SQLite data folder (DATABASE_URL=file:./data/dev.db)
+/data/
