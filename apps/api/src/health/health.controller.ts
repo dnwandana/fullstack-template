@@ -14,7 +14,7 @@ export const readyBodySchema = z.object({
   status: z.enum(['ok', 'error']),
   details: z.object({
     db: z.object({ status: probeStatus }),
-    redis: z.object({ status: probeStatus }),
+    redis: z.object({ status: z.enum(['up', 'down', 'disabled']) }),
   }),
   requestId: z.string(),
 });
@@ -63,13 +63,17 @@ export class HealthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<ReadyBody> {
+    // Terminus keeps only up, degraded, and down. The controller writes
+    // "disabled" itself, so an off queue does not become "down".
     const [db, redis] = await Promise.all([
       probe('db', () => this.health_.check([() => this.db.isHealthy('db')])),
-      probe('redis', () =>
-        this.health_.check([() => this.redis.isHealthy('redis')]),
-      ),
+      this.redis.enabled
+        ? probe('redis', () =>
+            this.health_.check([() => this.redis.isHealthy('redis')]),
+          )
+        : Promise.resolve('disabled' as const),
     ]);
-    const ok = db === 'up' && redis === 'up';
+    const ok = db === 'up' && (redis === 'up' || redis === 'disabled');
     res.status(ok ? 200 : 503);
     return {
       status: ok ? 'ok' : 'error',

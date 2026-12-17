@@ -37,3 +37,49 @@ describe('the first migration', () => {
     );
   });
 });
+
+type Journal = { dialect: string; entries: { tag: string }[] };
+
+const SQLITE_FOLDER = new URL('../../drizzle-sqlite/', import.meta.url);
+
+// Reads the journal for the file name, because drizzle-kit selects the name.
+function readFirstSqliteMigration(): { journal: Journal; sql: string } {
+  const journal = JSON.parse(
+    readFileSync(new URL('meta/_journal.json', SQLITE_FOLDER), 'utf8'),
+  ) as Journal;
+  const sql = readFileSync(
+    new URL(`${journal.entries[0].tag}.sql`, SQLITE_FOLDER),
+    'utf8',
+  );
+  return { journal, sql };
+}
+
+describe('the first SQLite migration', () => {
+  it('is a SQLite migration', () => {
+    expect(readFirstSqliteMigration().journal.dialect).toBe('sqlite');
+  });
+
+  it('creates the todos table with explicit SQL column names', () => {
+    const { sql } = readFirstSqliteMigration();
+    expect(sql).toContain('CREATE TABLE `todos`');
+    for (const fragment of [
+      '`id` text PRIMARY KEY NOT NULL',
+      '`title` text(255) NOT NULL',
+      '`done` integer DEFAULT false NOT NULL',
+      '`created_at` integer NOT NULL',
+      '`updated_at` integer NOT NULL',
+    ]) {
+      expect(sql).toContain(fragment);
+    }
+    expect(sql).not.toContain('`createdAt`');
+    expect(sql).not.toContain('`updatedAt`');
+  });
+
+  it('indexes created_at in ascending order', () => {
+    const { sql } = readFirstSqliteMigration();
+    expect(sql).toContain(
+      'CREATE INDEX `todos_created_at_idx` ON `todos` (`created_at`);',
+    );
+    expect(sql).not.toContain('DESC');
+  });
+});

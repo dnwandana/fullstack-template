@@ -31,6 +31,7 @@ describe('validateEnv', () => {
       CORS_ALLOWED_ORIGINS: ['http://localhost:8080'],
       RATE_LIMIT_MAX: 100,
       SWAGGER_ENABLED: false,
+      QUEUE_ENABLED: true,
     } satisfies Env);
   });
 
@@ -117,6 +118,9 @@ describe('validateEnv', () => {
     );
     expect(message).toContain('DATABASE_URL');
     expect(message).not.toContain('s3cret-pw');
+    expect(message).toContain(
+      'Use postgres://, postgresql://, or file:<path>.',
+    );
   });
 
   it('refuses an unknown LOG_LEVEL', () => {
@@ -128,6 +132,122 @@ describe('validateEnv', () => {
   it('uses the same rules as envSchema', () => {
     expect(envSchema.safeParse({}).success).toBe(false);
     expect(envSchema.parse(required)).toEqual(validateEnv(required));
+  });
+});
+
+describe('QUEUE_ENABLED', () => {
+  const REDIS_REQUIRED =
+    'REDIS_URL is required when QUEUE_ENABLED is true. Set REDIS_URL, or set QUEUE_ENABLED=false.';
+  const { REDIS_URL: _redisUrl, ...noRedis } = required;
+
+  it('reads QUEUE_ENABLED as a boolean', () => {
+    expect(
+      validateEnv({ ...required, QUEUE_ENABLED: 'true' }).QUEUE_ENABLED,
+    ).toBe(true);
+    expect(
+      validateEnv({ ...required, QUEUE_ENABLED: 'false' }).QUEUE_ENABLED,
+    ).toBe(false);
+  });
+
+  it('refuses a word other than true or false', () => {
+    expect(() => validateEnv({ ...required, QUEUE_ENABLED: 'yes' })).toThrow(
+      'QUEUE_ENABLED',
+    );
+  });
+
+  it('allows no REDIS_URL when QUEUE_ENABLED is false', () => {
+    const env = validateEnv({
+      ...noRedis,
+      DATABASE_URL: 'file:./data/dev.db',
+      QUEUE_ENABLED: 'false',
+    });
+    expect(env.QUEUE_ENABLED).toBe(false);
+    expect(env.REDIS_URL).toBeUndefined();
+  });
+
+  it.each([
+    ['unset', {}],
+    ['true', { QUEUE_ENABLED: 'true' }],
+  ])('requires REDIS_URL when QUEUE_ENABLED is %s', (_name, flag) => {
+    expect(() => validateEnv({ ...noRedis, ...flag })).toThrow(REDIS_REQUIRED);
+  });
+
+  it('reads an empty REDIS_URL as unset', () => {
+    expect(
+      validateEnv({ ...required, REDIS_URL: '', QUEUE_ENABLED: 'false' })
+        .REDIS_URL,
+    ).toBeUndefined();
+    expect(() => validateEnv({ ...required, REDIS_URL: '' })).toThrow(
+      REDIS_REQUIRED,
+    );
+  });
+
+  it('still checks a REDIS_URL value when the queue is off', () => {
+    expect(() =>
+      validateEnv({
+        ...required,
+        REDIS_URL: 'http://localhost:6379',
+        QUEUE_ENABLED: 'false',
+      }),
+    ).toThrow('REDIS_URL');
+  });
+});
+
+describe('DATABASE_URL', () => {
+  it.each(['file:./data/dev.db', 'file:/app/data/app.db'])(
+    'accepts %s and keeps the value',
+    (url) => {
+      expect(validateEnv({ ...required, DATABASE_URL: url }).DATABASE_URL).toBe(
+        url,
+      );
+    },
+  );
+
+  it.each([
+    [
+      'file:',
+      'The file: path is empty. Give a file path, for example file:./data/dev.db.',
+    ],
+    [
+      'file:   ',
+      'The file: path is empty. Give a file path, for example file:./data/dev.db.',
+    ],
+    [
+      'file::memory:',
+      'The file: path cannot be :memory:. Each process gets its own empty database.',
+    ],
+    [
+      'file:./x.db?mode=ro',
+      'The file: path cannot hold ? or #. SQLite reads them as part of the file name.',
+    ],
+    [
+      'file:./x.db#part',
+      'The file: path cannot hold ? or #. SQLite reads them as part of the file name.',
+    ],
+    [
+      'file:./data/',
+      'The file: path cannot end in /. Give the path of a file, not a folder.',
+    ],
+  ])('refuses %j and names the rule', (url, rule) => {
+    const message = messageOf(() =>
+      validateEnv({ ...required, DATABASE_URL: url }),
+    );
+    expect(message).toContain('DATABASE_URL');
+    expect(message).toContain(rule);
+  });
+
+  it('keeps the URL check for PostgreSQL and never repeats the value', () => {
+    const message = messageOf(() =>
+      validateEnv({
+        ...required,
+        DATABASE_URL: 'postgres://app:s3cret-pw@[bad/app',
+      }),
+    );
+    expect(message).toContain('DATABASE_URL');
+    expect(message).toContain(
+      'Must be a valid postgres:// or postgresql:// URL.',
+    );
+    expect(message).not.toContain('s3cret-pw');
   });
 });
 
@@ -167,7 +287,8 @@ describe('Env', () => {
       PORT: number;
       WORKER_PORT: number;
       DATABASE_URL: string;
-      REDIS_URL: string;
+      REDIS_URL?: string | undefined;
+      QUEUE_ENABLED: boolean;
       LOG_LEVEL: 'fatal' | 'error' | 'warn' | 'info' | 'debug';
       CORS_ALLOWED_ORIGINS: string[];
       RATE_LIMIT_MAX: number;

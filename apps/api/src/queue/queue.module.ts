@@ -47,7 +47,9 @@ export class QueueModule {
         BullModule.forRootAsync({
           inject: [ConfigService],
           useFactory: (config: ConfigService<Env, true>) => ({
-            connection: profile(config.get('REDIS_URL', { infer: true })),
+            connection: profile(
+              config.getOrThrow('REDIS_URL', { infer: true }),
+            ),
           }),
         }),
       ],

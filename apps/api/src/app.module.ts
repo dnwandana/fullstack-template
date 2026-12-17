@@ -1,5 +1,6 @@
-import { Module, StandardSchemaValidationPipe } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { Logger, Module, StandardSchemaValidationPipe } from '@nestjs/common';
+import type { OnApplicationBootstrap } from '@nestjs/common';
+import { ConditionalModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { HttpExceptionFilter } from './common/http-exception.filter.js';
@@ -16,7 +17,7 @@ import { TodosModule } from './todos/todos.module.js';
     configModule(),
     loggerModule({ reuseHttpLogger: true }),
     DbModule,
-    QueueModule.forProducer(),
+    ConditionalModule.registerWhen(QueueModule.forProducer(), 'QUEUE_ENABLED'),
     // The counters are in memory, per process, per IP, and per route.
     // A second API instance needs shared storage.
     ThrottlerModule.forRootAsync({
@@ -40,4 +41,17 @@ import { TodosModule } from './todos/todos.module.js';
     { provide: APP_GUARD, useExisting: ThrottlerGuard },
   ],
 })
-export class AppModule {}
+export class AppModule implements OnApplicationBootstrap {
+  private readonly logger = new Logger(AppModule.name);
+
+  constructor(private readonly config: ConfigService<Env, true>) {}
+
+  /** Writes one line at start when QUEUE_ENABLED=false removes the queue. */
+  onApplicationBootstrap(): void {
+    if (!this.config.get('QUEUE_ENABLED', { infer: true })) {
+      this.logger.log(
+        'Queue off (QUEUE_ENABLED=false): the API adds no jobs and does not use Redis.',
+      );
+    }
+  }
+}

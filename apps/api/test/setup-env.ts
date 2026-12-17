@@ -15,4 +15,6 @@ export function readTestEnv(): Record<string, string> {
 
 // Vitest runs this file before each test file imports anything. The values override the shell,
 // so a DATABASE_URL of the dev database never reaches a test.
+// The e2e tests need the queue, so a QUEUE_ENABLED=false from the shell must not reach them.
+delete process.env.QUEUE_ENABLED;
 Object.assign(process.env, readTestEnv());

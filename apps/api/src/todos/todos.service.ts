@@ -1,4 +1,9 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { TodosRepository } from './todos.repository.js';
@@ -19,7 +24,7 @@ export class TodosService {
 
   constructor(
     private readonly repository: TodosRepository,
-    @InjectQueue(TODOS_QUEUE) private readonly queue: Queue,
+    @Optional() @InjectQueue(TODOS_QUEUE) private readonly queue?: Queue,
   ) {}
 
   async list(): Promise<TodoList> {
@@ -53,6 +58,10 @@ export class TodosService {
    * `ready` event and sends no command, so the ioredis `commandTimeout` never starts a timer.
    */
   private async enqueueCreated(todoId: string): Promise<void> {
+    // QUEUE_ENABLED=false removes the queue. The row exists, so create still answers 201.
+    if (this.queue === undefined) {
+      return;
+    }
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(

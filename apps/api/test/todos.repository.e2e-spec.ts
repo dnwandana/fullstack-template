@@ -4,11 +4,17 @@ import { Test } from '@nestjs/testing';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { configModule } from '../src/config/env.js';
-import { DbModule, type Database } from '../src/db/db.module.js';
+import {
+  DbModule,
+  isSqliteDatabase,
+  type AppDatabase,
+} from '../src/db/db.module.js';
 import { todos } from '../src/db/schema.js';
+import { todos as sqliteTodos } from '../src/db/schema.sqlite.js';
 import { QueueModule } from '../src/queue/queue.module.js';
 import { TodosQueueModule } from '../src/todos/todos.queue.js';
 import { TodosRepository } from '../src/todos/todos.repository.js';
+import { todosRepositoryProvider } from '../src/todos/todos.repository.provider.js';
 import { resetState } from './utils.js';
 
 const MISSING_ID = '00000000-0000-4000-8000-000000000000';
@@ -30,7 +36,7 @@ describe('TodosRepository (e2e)', () => {
         QueueModule.forProducer(),
         TodosQueueModule,
       ],
-      providers: [TodosRepository],
+      providers: [todosRepositoryProvider],
     }).compile();
     app = moduleRef.createNestApplication();
     await app.init();
@@ -72,11 +78,18 @@ describe('TodosRepository (e2e)', () => {
   it('updates the given fields and sets updatedAt', async () => {
     const todo = await repository.insert({ title: 'Buy milk' });
     // Move updated_at into the past, so the new value is surely later.
-    const db = app.get<Database>(getDrizzleToken());
-    await db
-      .update(todos)
-      .set({ updatedAt: new Date(LONG_AGO) })
-      .where(eq(todos.id, todo.id));
+    const db = app.get<AppDatabase>(getDrizzleToken());
+    if (isSqliteDatabase(db)) {
+      await db
+        .update(sqliteTodos)
+        .set({ updatedAt: new Date(LONG_AGO) })
+        .where(eq(sqliteTodos.id, todo.id));
+    } else {
+      await db
+        .update(todos)
+        .set({ updatedAt: new Date(LONG_AGO) })
+        .where(eq(todos.id, todo.id));
+    }
 
     const updated = await repository.update(todo.id, { done: true });
 

@@ -6,8 +6,9 @@ import { Test } from '@nestjs/testing';
 import type { Queue } from 'bullmq';
 import { sql } from 'drizzle-orm';
 import { configureApp } from '../src/configure-app.js';
-import type { Database } from '../src/db/db.module.js';
+import { isSqliteDatabase, type AppDatabase } from '../src/db/db.module.js';
 import { todos } from '../src/db/schema.js';
+import { todos as sqliteTodos } from '../src/db/schema.sqlite.js';
 import { TODOS_QUEUE } from '../src/todos/todos.queue.js';
 
 /** Builds the app as main.ts does (same options), with no port. Call app.close() in afterAll. */
@@ -27,10 +28,20 @@ export async function createTestApp(): Promise<NestExpressApplication> {
   return app;
 }
 
-/** Empties the todos table and the todos queue. Call it in beforeEach. */
+/** Empties the todos table, and the todos queue when the queue is on. Call it in beforeEach. */
 export async function resetState(app: INestApplication): Promise<void> {
-  await app
-    .get<Database>(getDrizzleToken())
-    .execute(sql`truncate table ${todos}`);
-  await app.get<Queue>(getQueueToken(TODOS_QUEUE)).obliterate({ force: true });
+  const db = app.get<AppDatabase>(getDrizzleToken());
+  if (isSqliteDatabase(db)) {
+    // SQLite has no TRUNCATE.
+    db.run(sql`delete from ${sqliteTodos}`);
+  } else {
+    await db.execute(sql`truncate table ${todos}`);
+  }
+  let queue: Queue | undefined;
+  try {
+    queue = app.get<Queue>(getQueueToken(TODOS_QUEUE), { strict: false });
+  } catch {
+    // QUEUE_ENABLED=false registers no queue, so there is no queue to empty.
+  }
+  await queue?.obliterate({ force: true });
 }

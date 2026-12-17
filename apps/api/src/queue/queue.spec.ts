@@ -1,5 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import type { DynamicModule } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_JOB_OPTIONS,
@@ -52,4 +54,21 @@ describe('QueueModule', () => {
       expect(root.global).toBe(true);
     },
   );
+});
+
+describe('QueueModule without REDIS_URL', () => {
+  it('stops the start and names REDIS_URL', async () => {
+    await expect(
+      Test.createTestingModule({
+        imports: [
+          ConfigModule.forRoot({
+            isGlobal: true,
+            ignoreEnvFile: true,
+            skipProcessEnv: true,
+          }),
+          QueueModule.forProducer(),
+        ],
+      }).compile(),
+    ).rejects.toThrow('Configuration key "REDIS_URL" does not exist');
+  });
 });

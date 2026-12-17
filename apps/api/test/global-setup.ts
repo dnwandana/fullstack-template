@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { envSchema } from '../src/config/env.js';
+import { dialectOf } from '../src/db/dialect.js';
 import { runMigrations } from '../src/migrate.js';
 import { readTestEnv } from './setup-env.js';
 
@@ -8,9 +9,19 @@ export default async function setup(): Promise<void> {
   if (env.NODE_ENV !== 'test') {
     throw new Error('apps/api/.env.test must set NODE_ENV=test.');
   }
-  if (!env.REDIS_URL.endsWith('/1')) {
+  if (!env.QUEUE_ENABLED) {
+    throw new Error(
+      'apps/api/.env.test must not set QUEUE_ENABLED=false. The e2e tests need the queue.',
+    );
+  }
+  if (!env.REDIS_URL?.endsWith('/1')) {
     throw new Error(
       'REDIS_URL in apps/api/.env.test must end in /1. The e2e tests delete the todos queue.',
+    );
+  }
+  if (dialectOf(env.DATABASE_URL) !== 'postgresql') {
+    throw new Error(
+      'DATABASE_URL in apps/api/.env.test must be a postgres:// or postgresql:// URL. The e2e tests run on PostgreSQL only.',
     );
   }
   const databaseName = new URL(env.DATABASE_URL).pathname.slice(1);

@@ -130,6 +130,26 @@ describe('TodosService', () => {
     expect(queue.add).not.toHaveBeenCalled();
   });
 
+  it('returns the to-do at once and adds no job when there is no queue', async () => {
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        TodosService,
+        { provide: TodosRepository, useValue: repository },
+      ],
+    }).compile();
+    const serviceWithoutQueue = moduleRef.get(TodosService);
+    repository.insert.mockResolvedValue(TODO);
+    // Fake timers: a 2 s race would never end, so the test proves the early return.
+    vi.useFakeTimers();
+
+    await expect(serviceWithoutQueue.create({ title: TITLE })).resolves.toEqual(
+      TODO,
+    );
+    expect(repository.insert).toHaveBeenCalledWith({ title: TITLE });
+    expect(queue.add).not.toHaveBeenCalled();
+    expect(logError).not.toHaveBeenCalled();
+  });
+
   it('returns the updated to-do', async () => {
     const updated = { ...TODO, done: true };
     repository.update.mockResolvedValue(updated);
