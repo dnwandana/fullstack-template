@@ -59,6 +59,11 @@ describe("tailwind.css", () => {
     }
   })
 
+  it("gives an enabled button the pointer cursor", () => {
+    const rule = block('button:not(:disabled),\n  [role="button"]:not(:disabled) {')
+    expect(rule).toContain("cursor: pointer;")
+  })
+
   it("defines in :root every variable that the theme block reads", () => {
     const root = block(":root {")
     const used = [...block("@theme inline {").matchAll(/var\((--[\w-]+)\)/g)].map((m) => m[1])

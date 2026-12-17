@@ -61,4 +61,9 @@
     @apply bg-background font-sans text-foreground antialiased;
     font-feature-settings: "ss01", "cv11";
   }
+  /* Tailwind 4 removed the pointer cursor of buttons. The vendored components do not add it. */
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
 }
