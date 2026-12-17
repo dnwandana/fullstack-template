@@ -1,9 +1,17 @@
 # Production stack: edge nginx, app, api, worker.
 # PostgreSQL and Redis are managed services. DATABASE_URL and REDIS_URL in .env point at them.
-# Migrations never run automatically. Release order:
+# SQLite: set DATABASE_URL=file:/app/data/app.db. The file is in the app_data volume.
+# SQLite runs on one host only, on a local filesystem.
+# Migrations never run automatically. Release order with PostgreSQL:
 #   docker compose build
 #   docker compose run --rm api node dist/migrate.js
 #   docker compose up -d
+# Release order with SQLite: stop api and worker, migrate, up. A migration holds the write lock.
+#   docker compose build
+#   docker compose stop api worker
+#   docker compose run --rm api node dist/migrate.js
+#   docker compose up -d
+# Do not run "docker compose down -v": it deletes app_data.
 
 x-api-service: &api-service
   build:
@@ -14,6 +22,9 @@ x-api-service: &api-service
     - .env
   environment:
     NODE_ENV: production
+  volumes:
+    # The SQLite file. With PostgreSQL the volume stays empty.
+    - app_data:/app/data
   logging:
     driver: json-file
     options:
@@ -63,3 +74,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
+
+volumes:
+  app_data: {}

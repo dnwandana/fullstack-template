@@ -38,10 +38,14 @@ WORKDIR /app
 ENV NODE_ENV=production
 # The layers go from the least frequent change to the most frequent change. A source change
 # replaces only the dist/ layer, so a push or a pull moves only that layer.
+# The SQLite file lives here (DATABASE_URL=file:/app/data/app.db). A new named volume copies
+# the owner and the mode of this folder on its first mount.
+RUN mkdir /app/data && chown node:node /app/data && chmod 700 /app/data
 # pnpm deploy writes a package.json with pinned versions and no devDependencies.
 COPY --from=prod-deps /prod/node_modules ./node_modules
 COPY --from=prod-deps /prod/package.json ./
 COPY apps/api/drizzle ./drizzle
+COPY apps/api/drizzle-sqlite ./drizzle-sqlite
 COPY --from=build /repo/apps/api/dist ./dist
 USER node
 EXPOSE 3000

@@ -1,5 +1,6 @@
 # Local stack: app, api, worker, postgres, redis.
 # api and worker read .env.local. Compose reads POSTGRES_* from the root .env, not from .env.local.
+# SQLite: set DATABASE_URL=file:/app/data/app.db in .env.local. The file is in the app_data volume.
 # Migrations never run automatically:
 #   docker compose -f docker-compose.local.yml run --rm api node dist/migrate.js
 
@@ -13,6 +14,9 @@ x-api-service: &api-service
   environment:
     # Pretty logs. The image holds pino-pretty as a runtime dependency.
     NODE_ENV: development
+  volumes:
+    # The SQLite file. With PostgreSQL the volume stays empty.
+    - app_data:/app/data
   depends_on:
     postgres:
       condition: service_healthy
@@ -96,3 +100,4 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  app_data:
