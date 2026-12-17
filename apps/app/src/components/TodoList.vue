@@ -72,7 +72,8 @@ function onEnter(event: KeyboardEvent): void {
               :disabled="busyIds.has(todo.id)"
               @update:model-value="toggle(todo)"
             />
-            <span class="flex-1 break-words" :class="{ 'line-through': todo.done }">
+            <!-- min-w-0 lets the flex item shrink, so break-words can wrap a long word. -->
+            <span class="min-w-0 flex-1 break-words" :class="{ 'line-through': todo.done }">
               {{ todo.title }}
             </span>
             <Button
